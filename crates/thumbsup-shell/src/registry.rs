@@ -22,7 +22,7 @@
 use std::io;
 
 use serde::{Deserialize, Serialize};
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::*;
 
@@ -610,7 +610,7 @@ fn key_is_empty(root: HKEY, sub: &str) -> io::Result<bool> {
     let r = unsafe {
         RegQueryInfoKeyW(
             hkey,
-            PCWSTR::null(),
+            PWSTR::null(),
             None,
             None,
             Some(&mut subkey_count),
