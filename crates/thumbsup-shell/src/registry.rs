@@ -174,7 +174,7 @@ pub fn unregister(scope: Scope) -> io::Result<()> {
 
     // Delete keys we created, deepest first, only when empty.
     let mut keys = journal.created_keys.clone();
-    keys.sort_by(|a, b| b.len().cmp(&a.len())); // deepest first
+    keys.sort_by_key(|a| std::cmp::Reverse(a.len())); // deepest first
     for key in keys {
         if key_is_empty(scope.classes_root(), &key)? {
             let _ = delete_key(scope.classes_root(), &key);
