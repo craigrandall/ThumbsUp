@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "thumbsup-analyze"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "serde",
@@ -2476,7 +2476,7 @@ dependencies = [
 
 [[package]]
 name = "thumbsup-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "thumbsup-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
  "log",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "thumbsup-extract"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "log",
@@ -2516,9 +2516,11 @@ dependencies = [
 
 [[package]]
 name = "thumbsup-shell"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "log",
+ "serde",
+ "serde_json",
  "thumbsup-core",
  "windows",
  "windows-core 0.58.0",

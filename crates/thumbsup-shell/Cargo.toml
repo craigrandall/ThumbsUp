@@ -17,6 +17,10 @@ crate-type = ["cdylib"]
 thumbsup-core = { path = "../thumbsup-core" }
 log       = { workspace = true }
 
+# Journal serialization for the ownership ledger.
+serde      = { workspace = true }
+serde_json = { workspace = true }
+
 # All Win32 APIs and the COM machinery are gated to Windows targets so that
 # `cargo check` on a non-Windows host (e.g. CI Linux runner running our core
 # tests) still resolves the workspace without trying to build them.

@@ -8,8 +8,9 @@
 //! | `DllMain`              | Process/thread attach/detach. |
 //! | `DllGetClassObject`    | Hand out our `IClassFactory`. |
 //! | `DllCanUnloadNow`      | Tell COM whether it's safe to unload. |
-//! | `DllRegisterServer`    | `regsvr32 /i` install hook (per-machine). |
-//! | `DllUnregisterServer`  | `regsvr32 /u` uninstall hook. |
+//! | `DllRegisterServer`    | `regsvr32` install hook (per-machine). |
+//! | `DllUnregisterServer`  | `regsvr32 /u` uninstall hook (per-machine). |
+//! | `DllInstall`           | `regsvr32 /i:user` (and `/i`) install/uninstall hook. |
 //!
 //! On non-Windows targets the crate compiles to an empty `cdylib` so the
 //! workspace can be `cargo check`-ed on Linux/macOS CI.
@@ -29,7 +30,7 @@ mod stream;
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 
-use windows::core::{Interface, GUID};
+use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{
     BOOL, CLASS_E_CLASSNOTAVAILABLE, E_POINTER, HINSTANCE, HMODULE, S_FALSE, S_OK,
 };
@@ -42,8 +43,8 @@ use crate::com::{ClassFactory, OBJECT_COUNT};
 use crate::registry::Scope;
 
 /// Module handle stashed at `DLL_PROCESS_ATTACH` so we can later resolve
-/// our own on-disk path from `DllRegisterServer` without depending on the
-/// caller passing it in.
+/// our own on-disk path from the registration entry points without depending
+/// on the caller passing it in.
 static mut MODULE_HANDLE: HMODULE = HMODULE(std::ptr::null_mut());
 
 #[no_mangle]
@@ -98,7 +99,7 @@ pub extern "system" fn DllCanUnloadNow() -> windows::core::HRESULT {
     }
 }
 
-/// `regsvr32 /i` hook: register the thumbnail provider per-machine.
+/// `regsvr32` hook: register the thumbnail provider per-machine.
 #[no_mangle]
 pub extern "system" fn DllRegisterServer() -> windows::core::HRESULT {
     let Some(path) = self_module_path() else {
@@ -106,7 +107,10 @@ pub extern "system" fn DllRegisterServer() -> windows::core::HRESULT {
     };
     match registry::register(Scope::Machine, &path) {
         Ok(()) => S_OK,
-        Err(e) => windows::core::HRESULT(0x80070000u32 as i32 | e.raw_os_error().unwrap_or(1)),
+        Err(e) => {
+            let code = e.raw_os_error().unwrap_or(1) as u32;
+            windows::core::HRESULT((0x80070000u32 | code) as i32)
+        }
     }
 }
 
@@ -115,7 +119,63 @@ pub extern "system" fn DllRegisterServer() -> windows::core::HRESULT {
 pub extern "system" fn DllUnregisterServer() -> windows::core::HRESULT {
     match registry::unregister(Scope::Machine) {
         Ok(()) => S_OK,
-        Err(e) => windows::core::HRESULT(0x80070000u32 as i32 | e.raw_os_error().unwrap_or(1)),
+        Err(e) => {
+            let code = e.raw_os_error().unwrap_or(1) as u32;
+            windows::core::HRESULT((0x80070000u32 | code) as i32)
+        }
+    }
+}
+
+/// `regsvr32 /i[:cmdline]` hook.
+///
+/// The GUI invokes `regsvr32 /s /n /i:user <dll>`. When `pszCmdLine` contains
+/// the token `user` (case-insensitive) we register/unregister in the per-user
+/// hive; otherwise we use the machine hive (same as `DllRegisterServer`).
+///
+/// `bInstall` is TRUE for install, FALSE for uninstall (`regsvr32 /u /i:...`).
+#[no_mangle]
+pub extern "system" fn DllInstall(bInstall: BOOL, pszCmdLine: PCWSTR) -> windows::core::HRESULT {
+    let scope = parse_install_scope(pszCmdLine);
+
+    if bInstall.as_bool() {
+        let Some(path) = self_module_path() else {
+            return windows::core::HRESULT(0x80070002u32 as i32);
+        };
+        match registry::register(scope, &path) {
+            Ok(()) => S_OK,
+            Err(e) => {
+                let code = e.raw_os_error().unwrap_or(1) as u32;
+                windows::core::HRESULT((0x80070000u32 | code) as i32)
+            }
+        }
+    } else {
+        match registry::unregister(scope) {
+            Ok(()) => S_OK,
+            Err(e) => {
+                let code = e.raw_os_error().unwrap_or(1) as u32;
+                windows::core::HRESULT((0x80070000u32 | code) as i32)
+            }
+        }
+    }
+}
+
+fn parse_install_scope(pszCmdLine: PCWSTR) -> Scope {
+    if pszCmdLine.is_null() {
+        return Scope::Machine;
+    }
+    // PCWSTR is a null-terminated UTF-16 string.
+    let s = unsafe {
+        let mut len = 0;
+        while *pszCmdLine.0.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(pszCmdLine.0, len);
+        String::from_utf16_lossy(slice)
+    };
+    if s.to_ascii_lowercase().contains("user") {
+        Scope::PerUser
+    } else {
+        Scope::Machine
     }
 }
 
