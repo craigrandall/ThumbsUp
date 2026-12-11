@@ -122,7 +122,6 @@ impl IThumbnailProvider_Impl for EpubThumbnailProvider_Impl {
             cx,
             cfg.cover_policy,
             cfg.max_file_bytes,
-            // Map the user-configured millisecond budget into a Duration.
             // Zero means "no timeout"; any positive value enforces it.
             if cfg.max_thumbnail_ms == 0 {
                 None
@@ -201,7 +200,6 @@ impl IClassFactory_Impl for ClassFactory_Impl {
         ppvobject: *mut *mut c_void,
     ) -> WResult<()> {
         if punkouter.is_some() {
-            // We do not support COM aggregation.
             return Err(windows::core::Error::from(CLASS_E_NOAGGREGATION));
         }
         if ppvobject.is_null() {
@@ -211,7 +209,6 @@ impl IClassFactory_Impl for ClassFactory_Impl {
             *ppvobject = std::ptr::null_mut();
         }
 
-        // Build the provider, then QueryInterface to whatever Explorer asked for.
         let provider: IInitializeWithStream = EpubThumbnailProvider::new().into();
         let unknown: IUnknown = provider.cast()?;
         let riid = unsafe { *riid };

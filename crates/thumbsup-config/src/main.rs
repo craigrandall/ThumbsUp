@@ -1,5 +1,3 @@
-//! Binary entry point for the GUI configuration tool.
-
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
@@ -14,7 +12,7 @@ mod settings;
 ///
 /// This controls the title bar / taskbar / Alt-Tab icon while the app is
 /// running. It is independent of (and does not replace) the icon embedded
-/// in the .exe's own PE resources -- see build.rs for that.
+/// in the .exe's own PE resources — see build.rs for that.
 fn load_icon() -> egui::IconData {
     let bytes = include_bytes!("../assets/icon-128.png");
     let image = image::load_from_memory(bytes)

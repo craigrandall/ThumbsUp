@@ -19,7 +19,6 @@ use serde::Serialize;
 use thumbsup_core::{detect_image_format, image_dimensions, image_format_name, CoverPolicy};
 use walkdir::WalkDir;
 
-/// Command-line arguments for the analyzer.
 #[derive(Parser, Debug)]
 #[command(name = "thumbsup-analyze")]
 #[command(author, version, about, long_about = None)]
@@ -41,49 +40,35 @@ struct Args {
     policy: String,
 }
 
-/// Analysis result for a single EPUB, serialized to JSON for the report.
 #[derive(Serialize)]
 struct AnalysisResult {
-    /// Source EPUB file path (relative to input directory).
     source: String,
-    /// EPUB version major (2, 3, or 0 if unknown).
     epub_version: u8,
-    /// Whether a cover resource was successfully located and extracted.
     has_cover: bool,
-    /// Cover extraction strategy, if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     strategy: Option<String>,
-    /// Cover file path inside the archive, if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_path: Option<String>,
-    /// Declared cover media type, if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_media_type: Option<String>,
-    /// Image format detected from the original cover bytes, if recognizable.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_format: Option<String>,
-    /// Original cover width in pixels, if the format is supported for decoding.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_width: Option<u32>,
-    /// Original cover height in pixels, if the format is supported for decoding.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_height: Option<u32>,
-    /// Original cover resource size in bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     cover_byte_size: Option<usize>,
-    /// Extraction error message, if locating or reading the cover failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
-    /// Extraction error category, if locating or reading the cover failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     error_category: Option<String>,
-    /// Image-analysis error when the original cover was extracted but could
-    /// not be decoded by ThumbsUp's supported raster codecs.
+    /// Present when the cover bytes were extracted but could not be decoded
+    /// by the supported raster codecs.
     #[serde(skip_serializing_if = "Option::is_none")]
     analysis_error: Option<String>,
 }
 
-/// Analyze a single EPUB file and record results.
 fn analyze_epub(
     epub_path: &Path,
     input_dir: &Path,

@@ -7,7 +7,6 @@
 
 use thiserror::Error;
 
-/// Result alias used throughout the crate.
 pub type Result<T> = std::result::Result<T, EpubError>;
 
 /// A categorized error produced while extracting a cover image from an EPUB.

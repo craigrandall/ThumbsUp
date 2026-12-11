@@ -20,7 +20,6 @@ use serde::Serialize;
 use thumbsup_core::{detect_image_format, image_format_name, CoverPolicy, ImageFormat};
 use walkdir::WalkDir;
 
-/// Command-line arguments for the extractor.
 #[derive(Parser, Debug)]
 #[command(name = "thumbsup-extract")]
 #[command(author, version, about, long_about = None)]
@@ -42,7 +41,6 @@ struct Args {
     policy: String,
 }
 
-/// Sanitize a string for use as a Windows filename by replacing invalid characters.
 fn sanitize_filename(name: &str) -> String {
     const INVALID_CHARS: &[char] = &['<', '>', ':', '"', '|', '?', '*', '\\', '/'];
     name.chars()
@@ -50,8 +48,6 @@ fn sanitize_filename(name: &str) -> String {
         .collect()
 }
 
-/// Return the output extension supported by the batch extractor for the
-/// actual image format found in the cover bytes.
 fn supported_extension(format: ImageFormat) -> Option<&'static str> {
     match format {
         ImageFormat::Jpeg => Some("jpg"),
@@ -86,35 +82,25 @@ fn output_path_for(
     Ok(output_dir.join(parent).join(filename))
 }
 
-/// Extraction result for a single EPUB, serialized to JSON for the manifest.
 #[derive(Serialize)]
 struct ExtractionResult {
-    /// Source EPUB file path (relative to input directory).
     source: String,
-    /// Output cover file path (relative to output directory), if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<String>,
-    /// Extraction strategy used, if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     strategy: Option<String>,
-    /// EPUB version major, if successful.
     #[serde(skip_serializing_if = "Option::is_none")]
     epub_version: Option<u8>,
-    /// Cover media type declared by the EPUB, if a cover was located.
     #[serde(skip_serializing_if = "Option::is_none")]
     media_type: Option<String>,
-    /// Image format detected from the extracted bytes, if recognizable.
     #[serde(skip_serializing_if = "Option::is_none")]
     format: Option<String>,
-    /// Error message, if extraction failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
-    /// Error category, if extraction failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     error_category: Option<String>,
 }
 
-/// Process a single EPUB file and write its cover to the output directory.
 fn process_epub(
     epub_path: &Path,
     input_dir: &Path,

@@ -153,7 +153,6 @@ fn read_qword(hkey: HKEY, name: &str) -> Option<u64> {
 
 fn read_string(hkey: HKEY, name: &str) -> Option<String> {
     let name_w = wide(name);
-    // First call: get required size in bytes.
     let mut size: u32 = 0;
     let mut ty = REG_VALUE_TYPE::default();
     let r1 = unsafe {
@@ -185,7 +184,6 @@ fn read_string(hkey: HKEY, name: &str) -> Option<String> {
     if r2 != ERROR_SUCCESS {
         return None;
     }
-    // Trim trailing NULs.
     while buf.last() == Some(&0) {
         buf.pop();
     }
