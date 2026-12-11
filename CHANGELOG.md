@@ -6,6 +6,24 @@ recorded under the next planned version.
 
 ---
 
+## [v0.1.4] - 2026-12-11
+
+Honesty and correctness fixes after the registry/MSI ownership work in 0.1.3.
+
+### Fixed
+- **Cover deadline:** `None` / `extract_cover` no longer use a hidden 24-hour timeout; unlimited is a real no-deadline path.
+- **Cache clear:** the config GUI reports deleted vs in-use skips, and errors when the cache directory cannot be read (no false “success”).
+- **Docs lint:** `thumbsup-core` enforces `missing_docs` consistently (removed the contradictory allow).
+
+### Tests
+- **Icaros #212:** integration test forces a UTF-8 ZIP name without the language-encoding flag and asserts the fast path misses while extraction still succeeds via the raw-name fallback.
+
+### Development
+- Comment-line ratchet in CI (full-line comments under `crates/` cannot grow without updating the baseline).
+- Stale/tautology comment cleanup passes.
+
+---
+
 ## [v0.1.3] - 2026-12-10
 
 ### Changed
