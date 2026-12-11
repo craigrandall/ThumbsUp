@@ -39,6 +39,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Comment-line ratchet
+        run: python3 scripts/check-comment-ratchet.py
+
       - name: Lint with Clippy (core)
         run: cargo clippy -p thumbsup-core -- -D warnings
 
