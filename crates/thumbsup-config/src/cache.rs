@@ -8,37 +8,59 @@
 
 use std::path::PathBuf;
 
+/// Outcome of a cache-clear attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClearCacheReport {
+    /// Files successfully deleted.
+    pub deleted: usize,
+    /// Matching files that could not be deleted (typically locked by Explorer).
+    pub skipped: usize,
+}
+
 /// Returns the per-user thumbnail-cache directory.
 fn cache_dir() -> Option<PathBuf> {
     let local = std::env::var("LOCALAPPDATA").ok()?;
     Some(PathBuf::from(local).join(r"Microsoft\Windows\Explorer"))
 }
 
-/// Delete every `thumbcache_*.db` file in the per-user cache directory.
-/// Returns the number of files removed.
+fn is_cache_db(name: &str) -> bool {
+    (name.starts_with("thumbcache_") || name.starts_with("iconcache_")) && name.ends_with(".db")
+}
+
+/// Delete `thumbcache_*.db` and `iconcache_*.db` in the per-user Explorer
+/// cache directory.
 ///
-/// File Explorer keeps a few of these open at any time; the in-use files
-/// are simply skipped. The user can run this again after restarting
-/// Explorer to clear them.
-pub fn clear_thumbnail_cache() -> std::io::Result<usize> {
+/// * Returns [`Err`] if `LOCALAPPDATA` is unset or the cache directory cannot
+///   be read — the caller must not report success in those cases.
+/// * Per-file delete failures (files in use) increment `skipped` and do not
+///   fail the overall operation.
+pub fn clear_thumbnail_cache() -> std::io::Result<ClearCacheReport> {
     let dir = cache_dir()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA not set"))?;
-    let mut removed = 0;
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("thumbcache_")
-                && name.ends_with(".db")
-                && std::fs::remove_file(entry.path()).is_ok()
-            {
-                removed += 1;
+
+    let entries = std::fs::read_dir(&dir)?;
+
+    let mut deleted = 0;
+    let mut skipped = 0;
+
+    for entry in entries {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => {
+                skipped += 1;
+                continue;
             }
-            // Files in use will fail to delete; that's fine.
-            if name.starts_with("iconcache_") && name.ends_with(".db") {
-                let _ = std::fs::remove_file(entry.path());
-            }
+        };
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !is_cache_db(&name) {
+            continue;
+        }
+        match std::fs::remove_file(entry.path()) {
+            Ok(()) => deleted += 1,
+            Err(_) => skipped += 1,
         }
     }
-    Ok(removed)
+
+    Ok(ClearCacheReport { deleted, skipped })
 }

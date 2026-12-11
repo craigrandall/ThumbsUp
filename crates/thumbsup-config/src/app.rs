@@ -230,8 +230,21 @@ impl ConfigApp {
         #[cfg(windows)]
         if ui.button("Clear thumbnail cache").clicked() {
             match cache::clear_thumbnail_cache() {
-                Ok(n) => self.status = format!("Removed {n} cache file(s)."),
-                Err(e) => self.status = format!("Error clearing cache: {e}"),
+                Ok(report) if report.deleted == 0 && report.skipped == 0 => {
+                    self.status = "No matching cache files found.".into();
+                }
+                Ok(report) if report.skipped > 0 => {
+                    self.status = format!(
+                        "Removed {} file(s); {} skipped (in use). Restart Explorer and try again to clear the rest.",
+                        report.deleted, report.skipped
+                    );
+                }
+                Ok(report) => {
+                    self.status = format!("Removed {} cache file(s).", report.deleted);
+                }
+                Err(e) => {
+                    self.status = format!("Could not clear cache: {e}");
+                }
             }
         }
         #[cfg(not(windows))]
