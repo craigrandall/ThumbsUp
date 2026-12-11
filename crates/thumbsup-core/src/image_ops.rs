@@ -20,12 +20,16 @@ use image::{DynamicImage, GenericImageView};
 ///   centring is performed by the shell.
 #[derive(Clone, Debug)]
 pub struct Thumbnail {
+    /// Width of the pixel buffer in pixels.
     pub width: u32,
+    /// Height of the pixel buffer in pixels.
     pub height: u32,
+    /// BGRA8 top-down pixel buffer (`width * height * 4` bytes).
     pub pixels: Vec<u8>,
 }
 
 impl Thumbnail {
+    /// Number of pixels in the buffer (`width * height`).
     pub fn pixel_count(&self) -> usize {
         (self.width as usize) * (self.height as usize)
     }

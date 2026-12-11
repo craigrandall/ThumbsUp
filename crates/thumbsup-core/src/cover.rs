@@ -103,7 +103,9 @@ pub struct ExtractionReport {
 /// successful path.
 #[derive(Debug)]
 pub struct ExtractedCover {
+    /// Rendered thumbnail suitable for `IThumbnailProvider`.
     pub thumbnail: Thumbnail,
+    /// Diagnostics for the strategy and paths used during extraction.
     pub report: ExtractionReport,
 }
 

@@ -26,8 +26,11 @@ use quick_xml::Reader;
 /// thumbnail handler cares about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestItem {
+    /// Manifest item id attribute.
     pub id: String,
+    /// Manifest item href (relative to the OPF directory).
     pub href: String,
+    /// Declared media type (e.g. `image/jpeg`).
     pub media_type: String,
     /// Space-separated EPUB 3 properties. Empty in EPUB 2.
     pub properties: String,
@@ -61,6 +64,7 @@ impl ManifestItem {
 pub struct OpfPackage {
     /// Major version: 2, 3, or 0 if the version attribute is missing/unknown.
     pub version_major: u8,
+    /// Manifest items from the OPF package document.
     pub manifest: Vec<ManifestItem>,
     /// Value of `<meta name="cover" content="…">` if present.
     pub meta_cover_idref: Option<String>,

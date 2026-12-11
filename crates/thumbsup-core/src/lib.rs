@@ -18,7 +18,6 @@
 #![forbid(unsafe_code)]
 #![warn(rust_2018_idioms)]
 #![deny(missing_docs)]
-#![allow(missing_docs)] // Field-level docs are inferred from struct docs.
 
 pub mod container;
 pub mod cover;

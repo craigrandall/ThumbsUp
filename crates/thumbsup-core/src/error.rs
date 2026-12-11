@@ -7,6 +7,7 @@
 
 use thiserror::Error;
 
+/// Result alias used throughout the crate.
 pub type Result<T> = std::result::Result<T, EpubError>;
 
 /// A categorized error produced while extracting a cover image from an EPUB.
@@ -58,13 +59,23 @@ pub enum EpubError {
 
     /// The EPUB exceeds the configured maximum size and was skipped.
     #[error("EPUB exceeds configured size limit ({size} bytes > {limit} bytes)")]
-    TooLarge { size: u64, limit: u64 },
+    TooLarge {
+        /// Observed size in bytes.
+        size: u64,
+        /// Configured maximum size in bytes.
+        limit: u64,
+    },
 
     /// The cooperative deadline elapsed mid-extraction. Reported with
     /// fine-grained timing so the diagnostics view can show the user
     /// which stage of the pipeline overran.
     #[error("thumbnail deadline exceeded: {elapsed_ms} ms > {limit_ms} ms")]
-    DeadlineExceeded { elapsed_ms: u64, limit_ms: u64 },
+    DeadlineExceeded {
+        /// Elapsed wall-clock time when the deadline was checked.
+        elapsed_ms: u64,
+        /// Configured deadline budget in milliseconds.
+        limit_ms: u64,
+    },
 
     /// Generic IO error (e.g. failed read from the underlying stream).
     #[error("I/O error: {0}")]
