@@ -1,0 +1,4 @@
+# Maximum allowed full-line comment count under crates/**/*.rs
+# Update intentionally with:
+#   python3 scripts/check-comment-ratchet.py --update-baseline
+811
