@@ -655,40 +655,45 @@ fn darkthumbs_issue9_case2_non_standard_opf_filename() {
 
 #[test]
 fn icaros_issue212_non_ascii_filename_in_zip_central_directory() {
-    // Icaros #212: ZIPs whose entries include non-ASCII filenames can
-    // miss the by_name() hash lookup if the creator didn't set the
-    // language-encoding flag. Our read_archive_file falls back to a
-    // raw-byte scan of the central directory.
+    // Icaros #212: when a ZIP stores UTF-8 filenames without general-purpose
+    // bit 11, `ZipArchive::by_name` can miss. `read_archive_file` must fall
+    // back to a raw-byte scan of the central directory.
     //
-    // Synthesizing a ZIP without the UTF-8 flag is fiddly with the
-    // `zip` crate's high-level API, but the slow path is also exercised
-    // when the requested name *exactly* matches name_raw(). To verify
-    // the slow path is reachable, we test what the zip crate gives us
-    // back: both the fast and slow paths must succeed for a non-ASCII
-    // cover filename.
+    // The high-level `zip` writer sets bit 11 for non-ASCII paths, so we
+    // clear the flag after building the archive. We then assert both:
+    // 1) `by_name` fails for the UTF-8 path (fast path miss)
+    // 2) `extract_cover` still succeeds (slow path hit)
     let cover = solid_jpeg(400, 600, [50, 100, 200]);
-    let opf = br#"<?xml version="1.0"?>
+    let chinese_cover_filename = "OEBPS/images/封面.jpg";
+    let opf_xml = r#"<?xml version="1.0"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
   <metadata/>
   <manifest>
-    <item id="c" href="images/\xe5\xb0\x81\xe9\x9d\xa2.jpg"
-          media-type="image/jpeg" properties="cover-image"/>
+    <item id="c" href="images/封面.jpg" media-type="image/jpeg" properties="cover-image"/>
   </manifest>
 </package>"#;
-    // 封面 = "cover" in Chinese. Resolve via UTF-8 bytes since OPFs are
-    // UTF-8 encoded by spec.
-    let chinese_cover_filename = "OEBPS/images/封面.jpg";
-    let opf_xml = String::from_utf8(opf.to_vec())
-        .unwrap()
-        .replace(r"\xe5\xb0\x81\xe9\x9d\xa2", "封面");
-    let bytes = EpubBuilder::new()
+    let mut bytes = EpubBuilder::new()
         .container_xml(standard_container())
-        .opf_xml(opf_xml.into_bytes())
+        .opf_xml(opf_xml.as_bytes())
         .add_file(chinese_cover_filename, cover)
         .build();
 
+    clear_zip_utf8_flags(&mut bytes);
+
+    // Prove the fast path misses for the cover member after clearing the flag.
+    {
+        use std::io::Cursor;
+        use zip::ZipArchive;
+        let mut archive = ZipArchive::new(Cursor::new(&bytes)).expect("archive opens");
+        let fast = archive.by_name(chinese_cover_filename);
+        assert!(
+            matches!(fast, Err(zip::result::ZipError::FileNotFound)),
+            "expected by_name to miss without the UTF-8 flag"
+        );
+    }
+
     let r = extract_cover(&bytes, 256, CoverPolicy::Strict, NO_LIMIT)
-        .expect("non-ASCII cover filename must be extractable");
+        .expect("slow path must still locate the non-ASCII cover filename");
     assert_eq!(r.report.cover_path.as_deref(), Some(chinese_cover_filename));
 }
 

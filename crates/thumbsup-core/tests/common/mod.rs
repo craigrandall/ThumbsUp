@@ -100,6 +100,54 @@ impl EpubBuilder {
     }
 }
 
+/// Clear general-purpose bit 11 (language encoding / UTF-8) on every local
+/// and central-directory header in a ZIP byte buffer.
+///
+/// Used to synthesize the Icaros #212 failure mode: non-ASCII names stored
+/// as UTF-8 bytes without the flag that tells readers to interpret them as
+/// UTF-8. The `zip` crate's high-level writer sets the flag for non-ASCII
+/// paths; clearing it after the fact makes `ZipArchive::by_name` miss while
+/// the raw central-directory bytes still match the UTF-8 path.
+pub fn clear_zip_utf8_flags(buf: &mut [u8]) {
+    const UTF8_FLAG: u16 = 1 << 11;
+    let mut i = 0usize;
+    while i + 30 <= buf.len() {
+        let sig = u32::from_le_bytes(buf[i..i + 4].try_into().unwrap());
+        match sig {
+            // Local file header
+            0x04034b50 => {
+                let flags = u16::from_le_bytes(buf[i + 6..i + 8].try_into().unwrap());
+                let name_len = u16::from_le_bytes(buf[i + 26..i + 28].try_into().unwrap()) as usize;
+                let extra_len =
+                    u16::from_le_bytes(buf[i + 28..i + 30].try_into().unwrap()) as usize;
+                let comp_size =
+                    u32::from_le_bytes(buf[i + 18..i + 22].try_into().unwrap()) as usize;
+                let new_flags = flags & !UTF8_FLAG;
+                buf[i + 6..i + 8].copy_from_slice(&new_flags.to_le_bytes());
+                i += 30 + name_len + extra_len + comp_size;
+            }
+            // Central directory file header
+            0x02014b50 => {
+                if i + 46 > buf.len() {
+                    break;
+                }
+                let flags = u16::from_le_bytes(buf[i + 8..i + 10].try_into().unwrap());
+                let name_len = u16::from_le_bytes(buf[i + 28..i + 30].try_into().unwrap()) as usize;
+                let extra_len =
+                    u16::from_le_bytes(buf[i + 30..i + 32].try_into().unwrap()) as usize;
+                let comment_len =
+                    u16::from_le_bytes(buf[i + 32..i + 34].try_into().unwrap()) as usize;
+                let new_flags = flags & !UTF8_FLAG;
+                buf[i + 8..i + 10].copy_from_slice(&new_flags.to_le_bytes());
+                i += 46 + name_len + extra_len + comment_len;
+            }
+            // End of central directory — done scanning structured headers
+            0x06054b50 => break,
+            _ => i += 1,
+        }
+    }
+}
+
 /// A canonical container.xml pointing at `OEBPS/content.opf`.
 pub fn standard_container() -> Vec<u8> {
     br#"<?xml version="1.0"?>
