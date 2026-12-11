@@ -32,10 +32,10 @@ pub fn dir_of(path: &str) -> &str {
 ///
 /// * Backslashes are converted to forward slashes (some authoring tools emit
 ///   them on Windows).
-/// * Percent-encoded sequences are *not* decoded here; ZIP central directory
-///   entries are byte-for-byte and EPUB spec requires hrefs match those bytes
-///   after the URI/IRI rules — but in practice cover hrefs are ASCII, so we
-///   do a best-effort percent-decode of common cases (space, `%2F`).
+/// * A minimal percent-decode is applied for common cover href cases
+///   (`%20`, hex escapes). This is not a full URI decoder; cover hrefs in
+///   practice are mostly ASCII, and ZIP names are matched as bytes after
+///   this pass.
 /// * `..` segments are resolved; if they would escape the archive root the
 ///   call returns [`EpubError::PathTraversal`].
 pub fn resolve_href(base_dir: &str, href: &str) -> Result<String> {

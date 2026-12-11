@@ -27,7 +27,3 @@ pub const EPUB_EXTENSION: &str = ".epub";
 /// providers. File extensions register thumbnail providers under
 /// `HKCR\<.ext>\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}`.
 pub const SHELLEX_THUMBNAIL_PROVIDER_KEY: &str = "{e357fccd-a995-4576-b01f-234630154e96}";
-
-// NOTE: the actual maximum inner-archive-file size is enforced inside
-// thumbsup-core (see `cover::MAX_INNER_FILE_BYTES`). It used to be
-// re-declared here too; removed to keep a single source of truth.
