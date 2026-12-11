@@ -6,6 +6,24 @@ recorded under the next planned version.
 
 ---
 
+## [v0.1.3] - 2026-12-10
+
+### Changed
+- Shell registration is ownership-aware (`ADRs/registry-ownership.md`):
+  durable journal of original vs installed registry state, conditional
+  restore/delete on uninstall, capture of external handler changes on
+  repair/update, full registry paths, and real `DllInstall` for per-user
+  GUI registration.
+- MSI no longer authors COM / `.epub` / Approved registry values
+  declaratively. Deferred `regsvr32` custom actions call
+  `DllRegisterServer` / `DllUnregisterServer` so the same engine owns
+  machine installs, with rollback unregister on failed install.
+
+### Fixed
+- Previous `unregister` path-trimming bug and silent registry error handling.
+
+---
+
 ## [v0.1.2] - 2026-09-16
 
 ### Added
