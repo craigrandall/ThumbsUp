@@ -50,33 +50,37 @@ const MAX_ARCHIVE_ENTRIES: usize = 50_000;
 #[derive(Debug, Clone, Copy)]
 struct Deadline {
     start: Instant,
-    budget: Duration,
+    /// `None` means no deadline is enforced.
+    budget: Option<Duration>,
 }
 
 impl Deadline {
     fn new(budget: Duration) -> Self {
         Self {
             start: Instant::now(),
-            budget,
+            budget: Some(budget),
         }
     }
 
-    /// "No deadline" — used by the simple `extract_cover` entry point and
-    /// by the test suite where deterministic behavior is preferred over
-    /// wall-clock semantics.
+    /// No deadline: `check` always succeeds. Used by the simple
+    /// `extract_cover` / `extract_cover_bytes` entry points and by tests
+    /// that should not depend on wall-clock limits.
     fn unlimited() -> Self {
         Self {
             start: Instant::now(),
-            budget: Duration::from_secs(86_400),
+            budget: None,
         }
     }
 
     fn check(&self) -> std::result::Result<(), EpubError> {
+        let Some(budget) = self.budget else {
+            return Ok(());
+        };
         let elapsed = self.start.elapsed();
-        if elapsed > self.budget {
+        if elapsed > budget {
             return Err(EpubError::DeadlineExceeded {
                 elapsed_ms: elapsed.as_millis() as u64,
-                limit_ms: self.budget.as_millis() as u64,
+                limit_ms: budget.as_millis() as u64,
             });
         }
         Ok(())
@@ -362,8 +366,8 @@ pub fn extract_cover(
 ///
 /// `max_duration` is the wall-clock budget, measured from the moment
 /// this function is called. Once exceeded, the next deadline checkpoint
-/// returns [`EpubError::DeadlineExceeded`]. Pass `None` for no limit
-/// (equivalent to [`extract_cover`]).
+/// returns [`EpubError::DeadlineExceeded`]. Pass `None` for **no**
+/// deadline (not a hidden long timeout); equivalent to [`extract_cover`].
 pub fn extract_cover_with_deadline(
     bytes: &[u8],
     max_side: u32,
@@ -496,4 +500,23 @@ fn read_zip_file(mut file: zip::read::ZipFile<'_>) -> Result<Vec<u8>> {
         });
     }
     Ok(buf)
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn unlimited_has_no_budget() {
+        assert!(Deadline::unlimited().budget.is_none());
+        assert!(Deadline::new(Duration::from_secs(1)).budget.is_some());
+    }
+
+    #[test]
+    fn unlimited_check_never_fails() {
+        let d = Deadline::unlimited();
+        assert!(d.check().is_ok());
+        assert!(d.check().is_ok());
+    }
 }
