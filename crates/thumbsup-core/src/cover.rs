@@ -411,29 +411,10 @@ fn classify_strategy(pkg: &OpfPackage, item: &ManifestItem) -> &'static str {
     }
 }
 
-/// Read a file from the archive into memory, capping its size to guard
-/// against zip-bomb-style amplification.
-///
-/// Two-tier lookup:
-///
-/// 1. **Fast path:** `ZipArchive::by_name` does an O(1) hash lookup
-///    keyed by the *decoded* filename (which the `zip` crate decodes as
-///    UTF-8 only when the General-Purpose Bit 11 "language encoding"
-///    flag is set, otherwise as CP437).
-///
-/// 2. **Slow path:** if the fast lookup returns `FileNotFound`, iterate
-///    every entry and compare its `name_raw()` bytes against our path's
-///    UTF-8 bytes directly. This catches the case — documented in
-///    Icaros [Issue #212] — where an EPUB authoring tool wrote UTF-8
-///    filenames *without* setting the encoding flag, causing the `zip`
-///    crate's hash key to be mis-decoded.
-///
-/// Cost: the slow path is O(n) over central-directory entries, but the
-/// `MAX_ARCHIVE_ENTRIES` cap (50 000) bounds it, and it only runs after
-/// a fast-path miss — i.e. only for the small minority of archives that
-/// trip the bug.
-///
-/// [Issue #212]: https://github.com/Xanashi/Icaros/issues/212
+/// Read a member from the archive into memory.
+/// Size bounds: `ADRs/archive-resource-limits.md`.
+/// Filename lookup (decoded `by_name`, then raw-byte fallback):
+/// `ADRs/zip-filename-encoding-fallback.md`.
 fn read_archive_file<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,
