@@ -18,7 +18,6 @@ and measurement results.
 
 | Suggested file | What to capture |
 |----------------|-----------------|
-| `registry-ownership-matrix.md` | Install/repair/uninstall scenarios listed in `ADRs/registry-ownership.md` Confirmation |
 | `archive-limits-fixtures.md` | Pathological ZIP/EPUB fixtures for entry-count and inner-size refusal |
 | `cover-strategy-corpus.md` | Optional: strategy identifier histogram on a private EPUB corpus |
 

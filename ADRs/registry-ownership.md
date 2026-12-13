@@ -172,7 +172,7 @@ entry point. It must not rely on an unsupported `regsvr32 /i:user` path.
 - Per-user and machine registration without cross-scope deletion.
 - MSI major upgrade, rollback, repair, and uninstall on Windows.
 
-Link resulting records from this section when they exist.
+**Evidence**: `registry-ownership-matrix.md` captures install/repair/uninstall scenarios listed above.
 
 ## Pros and Cons of the Options
 
