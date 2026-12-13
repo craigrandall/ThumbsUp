@@ -1,22 +1,10 @@
-//! OPF (Open Packaging Format) package-document parser, focused on locating
-//! the cover image. The parser intentionally does **not** build a full DOM —
-//! it streams events and extracts only what the thumbnail handler needs:
+//! OPF (Open Packaging Format) package-document parser. It streams XML
+//! events and retains the package version, manifest items, EPUB 2 cover
+//! metadata, and legacy `<guide>` cover references.
 //!
-//! 1. The package version (to dispatch EPUB 2 vs EPUB 3 strategies).
-//! 2. Every `<item>` in the manifest (id, href, media-type, properties).
-//! 3. The `<meta name="cover" content="…">` declaration used by EPUB 2.
-//!
-//! Cover resolution then proceeds in priority order:
-//!
-//! * **EPUB 3**: manifest item whose `properties` attribute contains the
-//!   space-separated token `cover-image`.
-//! * **EPUB 2**: `<meta name="cover">`'s `content` attribute references a
-//!   manifest item by id.
-//! * **Fallbacks** (any version): an item whose id is exactly `cover`,
-//!   `cover-image`, or `ci`. Many real-world EPUBs use these conventions
-//!   without setting the formal property.
-//! * **Last resort** (only if [`CoverPolicy::FirstImageFallback`] is set):
-//!   the first manifest item whose media-type begins with `image/`.
+//! The complete cover-selection order and its trade-offs are documented in
+//! `ADRs/cover-resolution-priority.md`; see [`crate::cover`] for the
+//! higher-level extraction pipeline.
 
 use crate::error::{EpubError, Result};
 use quick_xml::events::Event;
@@ -68,18 +56,13 @@ pub struct OpfPackage {
     pub manifest: Vec<ManifestItem>,
     /// Value of `<meta name="cover" content="…">` if present.
     pub meta_cover_idref: Option<String>,
-    /// `<guide><reference type="cover" href="…"/>` href if present.
-    /// Many real-world EPUB 2 files (notably older Adobe-DRM Random House
-    /// and Penguin titles) declare their cover only via this mechanism.
-    /// The href may point at an XHTML wrapper or directly at an image —
-    /// the cover-resolution code disambiguates by looking at the path
-    /// extension and falling through to the XHTML scanner if needed.
+    /// `<guide><reference type="cover" href="…"/>` href if present. It may
+    /// point to an image directly or to an XHTML wrapper; see
+    /// `ADRs/cover-resolution-priority.md`.
     pub guide_cover_href: Option<String>,
     /// `<guide><reference type="thumbimagestandard" href="…"/>` href if
-    /// present. Used by some publishers (Random House) to point directly
-    /// at a low-res cover JPEG. Tried before the regular `type="cover"`
-    /// guide reference because it's almost always an image, never an
-    /// XHTML wrapper.
+    /// present. The extraction pipeline tries it before `guide_cover_href`;
+    /// see `ADRs/cover-resolution-priority.md`.
     pub guide_thumb_href: Option<String>,
 }
 
