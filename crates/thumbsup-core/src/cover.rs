@@ -34,19 +34,8 @@ const MAX_INNER_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// [#5]: https://github.com/L0garithmic/DarkThumbs/issues/5
 const MAX_ARCHIVE_ENTRIES: usize = 50_000;
 
-/// Cooperative deadline for the extraction pipeline.
-///
-/// `IThumbnailProvider` runs synchronously inside Explorer's COM
-/// surrogate; if we take too long we make Explorer feel laggy and risk
-/// the surrogate killing us mid-flight (see Icaros [Issue #196] and
-/// Icaros [Discussion #106] — both document slow inputs causing
-/// cascading Explorer problems). Rather than spawn a worker thread per
-/// thumbnail (overhead) or rely on Explorer's own timeout (kills us
-/// less politely), we cooperatively check the deadline at strategic
-/// stage boundaries and abort with [`EpubError::DeadlineExceeded`].
-///
-/// [Issue #196]: https://github.com/Xanashi/Icaros/issues/196
-/// [Discussion #106]: https://github.com/Xanashi/Icaros/issues/106
+/// Cooperative wall-clock deadline for the extraction pipeline.
+/// Design rationale and alternatives: `ADRs/cooperative-deadline-thumbnail-extraction.md`.
 #[derive(Debug, Clone, Copy)]
 struct Deadline {
     start: Instant,
