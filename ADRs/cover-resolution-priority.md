@@ -1,14 +1,14 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-12
-decision-makers: Craig Randall (acceptance pending)
-consulted: AI-assisted review (ChatGPT / independent analysis)
-informed: None recorded
+decision-makers: Craig Randall
+consulted: AI-assisted review
+informed: n/a — single-developer project
 ---
 
 # Retain the ordered EPUB cover-resolution compatibility policy
 
-Proposed 2026-12-12 — submitted for maintainer review; no acceptance decision has been recorded.
+Accepted 2026-12-12 — Craig Randall accepted retention of the ordered cover-resolution compatibility policy as the product baseline (behavior already shipped).
 
 ## Context and Problem Statement
 
@@ -34,7 +34,7 @@ The decision to record is whether to retain the existing ordered compatibility p
 
 ## Decision Outcome
 
-**Proposed choice: retain the current ordered compatibility policy.** This proposal is not accepted until the maintainer reviews and accepts it.
+**Chosen option: retain the current ordered compatibility policy.**
 
 The current implementation applies the following candidate-selection order:
 
@@ -63,11 +63,17 @@ No claim is made here about the original implementation decision-maker’s histo
 
 ### Confirmation
 
-The implementation is in `crates/thumbsup-core/src/opf.rs` (`OpfPackage::resolve_cover`) and `crates/thumbsup-core/src/cover.rs` (guide handling, optional first-image fallback, and strategy classification).
+**Implementation:** present in `crates/thumbsup-core/src/opf.rs` (`OpfPackage::resolve_cover` for candidates 1–3) and `crates/thumbsup-core/src/cover.rs` (guide candidates 4–6, optional first-image candidate 7, and strategy classification).
 
-Existing `opf.rs` tests cover manifest-property precedence, dangling EPUB 2 ID references, guide-reference parsing, separation of `thumbimagestandard`, and ignoring references outside `<guide>`. These tests establish parser and manifest-resolution behavior; they do not, by themselves, establish end-to-end coverage of every high-level guide and fallback selection branch.
+**Automated evidence today:**
+- Unit tests in `opf.rs` cover manifest-property precedence, dangling EPUB 2 ID references, guide-reference parsing, separation of `thumbimagestandard`, and ignoring references outside `<guide>`.
+- Integration tests exercise the extraction pipeline for guide direct images, XHTML wrappers, priority vs first-image, conventional ids, EPUB 2/3 covers, and related DarkThumbs-derived cases (`crates/thumbsup-core/tests/`).
 
-Confirmation of the full policy would require tests that exercise the extraction pipeline’s candidate order (including direct guide images, XHTML wrappers, failed candidates, and the opt-in first-image fallback) and a representative EPUB corpus to establish how often each compatibility path is needed. Neither a complete end-to-end test matrix nor corpus measurements are claimed by this ADR.
+**Still useful verification (not blocking acceptance of the decision):**
+- Optional corpus notes under `docs/verification/` on how often each strategy identifier appears on a private library.
+- Explicit assertion that a selected candidate whose archive read fails does not silently advance to the next candidate (policy already described in this ADR).
+
+Record additional evidence under `docs/verification/` and link it here when it exists.
 
 ## Pros and Cons of the Options
 

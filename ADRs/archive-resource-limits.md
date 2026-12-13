@@ -1,14 +1,14 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-12
-decision-makers: Craig Randall (acceptance pending)
+decision-makers: Craig Randall
 consulted: AI-assisted review
-informed: None recorded
+informed: n/a — single-developer project
 ---
 
 # Bound archive entry count and inner-file size during cover extraction
 
-Proposed 2026-12-12 — submitted for maintainer review; no acceptance decision has been recorded.
+Accepted 2026-12-12 — Craig Randall accepted the hard archive resource caps and `take()` read guard as the product baseline (behavior already shipped).
 
 ## Context and Problem Statement
 
@@ -38,7 +38,7 @@ This ADR evaluates those bounds now. It does not claim that the specific constan
 
 ## Decision Outcome
 
-**Proposed choice: keep the hard caps and the `take()` read guard.** This proposal is not accepted until the maintainer reviews and accepts it.
+**Chosen option: keep the hard caps and the `take()` read guard.**
 
 Current behavior:
 
@@ -61,13 +61,21 @@ No claim is made about the original implementation decision-maker’s historical
 
 ### Confirmation
 
-Implementation: `crates/thumbsup-core/src/cover.rs` (`MAX_INNER_FILE_BYTES`, `MAX_ARCHIVE_ENTRIES`, the post-open entry-count check, and `read_zip_file`).
+**Implementation:** present in `crates/thumbsup-core/src/cover.rs` (`MAX_INNER_FILE_BYTES = 64 MiB`, `MAX_ARCHIVE_ENTRIES = 50_000`, post-open entry-count check, and `read_zip_file` / `take()` guard). Outer size limit remains configurable (default 256 MiB).
 
-Unit tests in this module focus on deadline behavior; dedicated tests for the entry-count and inner-size refusal paths are not claimed by this ADR. Confirmation of production effectiveness would require pathological fixtures (high entry count; oversized or falsely declared members) exercised through the extraction pipeline.
+**Automated evidence today:**
+- Dedicated pathological fixtures for entry-count refusal and inner-size refusal are **not** claimed as present. Unit coverage in this area is thinner than for deadlines.
+
+**Still useful verification (recommended follow-up, not blocking acceptance of the decision):**
+- Fixtures with >50_000 central-directory entries.
+- Members with fraudulent or oversized uncompressed sizes exercised through the extraction pipeline.
+- Record results under `docs/verification/`.
+
+Related: cooperative deadline — `ADRs/cooperative-deadline-thumbnail-extraction.md`.
 
 ## Pros and Cons of the Options
 
-### Hard caps + `take()` guard (proposed)
+### Hard caps + `take()` guard (chosen)
 
 - Good, because refusal is explicit, cheap to check, and diagnosable.
 - Good, because it does not depend on the ZIP crate rejecting the archive on its own.
@@ -99,4 +107,4 @@ DarkThumbs #5 is used as motivation that high entry counts are a practical Explo
 
 - Implementation: `crates/thumbsup-core/src/cover.rs`
 - Related deferred topic (not in scope): ZIP filename encoding fallback (`by_name` / `name_raw` two-tier lookup)
-- Related accepted-style topic: cooperative deadline — `ADRs/cooperative-deadline-thumbnail-extraction.md`
+- Related: cooperative deadline — `ADRs/cooperative-deadline-thumbnail-extraction.md`

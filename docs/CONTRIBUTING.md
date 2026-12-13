@@ -532,3 +532,14 @@ ThumbsUp is a project about more than producing EPUB thumbnails. It is also an e
 Contributors are encouraged to bring that same mindset:
 
 **Understand what you are building, understand what you are leveraging, and verify what you change.**
+
+### Documentation checks
+
+After documentation edits, run:
+
+```text
+uv run scripts/docs_check.py
+```
+
+This is a cheap honesty gate (links, version in CHANGELOG, ADR status drift).
+It does not prove prose accuracy.

@@ -26,5 +26,26 @@ description, read that skill’s `SKILL.md` and follow it.
 
 Follow `docs/CONTRIBUTING.md`. After any comment edit, run:
 
+Prefer `uv run` locally (matches project tooling). CI may invoke `python3`
+directly on the runner (no uv install required there).
+
 ```text
 uv run scripts/check-comment-ratchet.py
+```
+
+After documentation edits, also run:
+
+```text
+uv run scripts/docs_check.py
+```
+
+`docs_check.py` is a cheap honesty gate (relative links, workspace version
+mentioned in CHANGELOG, ADR status drift, README structure root). It does
+not prove prose accuracy.
+
+## Documentation map
+
+- Product behavior and layout: `README.md`, `docs/ARCHITECTURE.md`
+- Shipped vs verification gaps: `docs/status.md`
+- Evidence that is not an ADR: `docs/verification/`
+- Decision records: `ADRs/`

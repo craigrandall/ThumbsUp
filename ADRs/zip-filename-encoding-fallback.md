@@ -1,14 +1,14 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-12
-decision-makers: Craig Randall (acceptance pending)
+decision-makers: Craig Randall
 consulted: AI-assisted review
-informed: None recorded
+informed: n/a — single-developer project
 ---
 
 # Use a two-tier ZIP member lookup for filename encoding mismatches
 
-Proposed 2026-12-12 — submitted for maintainer review; no acceptance decision has been recorded.
+Accepted 2026-12-12 — Craig Randall accepted the two-tier ZIP filename lookup as the product baseline (behavior already shipped; integration test added in v0.1.4).
 
 ## Context and Problem Statement
 
@@ -38,7 +38,7 @@ This ADR evaluates those alternatives now. It does not claim that the alternativ
 
 ## Decision Outcome
 
-**Proposed choice: keep the two-tier lookup.** This proposal is not accepted until the maintainer reviews and accepts it.
+**Chosen option: keep the two-tier lookup.**
 
 Current behavior in `read_archive_file`:
 
@@ -60,13 +60,19 @@ No claim is made about the original implementation decision-maker’s historical
 
 ### Confirmation
 
-Implementation: `crates/thumbsup-core/src/cover.rs` (`read_archive_file`).
+**Implementation:** present in `crates/thumbsup-core/src/cover.rs` (`read_archive_file`: `by_name` fast path, then raw-byte scan fallback).
 
-No dedicated unit test for the slow-path encoding fallback is claimed by this ADR. Confirmation would require fixtures that store UTF-8 path bytes without bit 11 and assert successful resolution only via the raw path.
+**Automated evidence today:**
+- v0.1.4 integration coverage for the Icaros #212 class: UTF-8 ZIP name without the language-encoding flag; asserts the fast path misses while extraction still succeeds via the raw-name fallback (see CHANGELOG).
+
+**Still useful verification (optional):**
+- Additional real-world EPUB samples that depend on the slow path, noted under `docs/verification/`.
+
+Related: `ADRs/archive-resource-limits.md` (entry-count bound on slow-path scan cost).
 
 ## Pros and Cons of the Options
 
-### Two-tier lookup (proposed)
+### Two-tier lookup (chosen)
 
 - Good, because it preserves fast-path performance for the majority case.
 - Good, because it recovers a documented class of mis-flagged UTF-8 names without changing the ZIP library.

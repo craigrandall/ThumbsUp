@@ -1,14 +1,14 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-12
-decision-makers: Craig Randall (acceptance pending)
+decision-makers: Craig Randall
 consulted: AI-assisted review
-informed: None recorded
+informed: n/a — single-developer project
 ---
 
 # Use a cooperative wall-clock deadline for thumbnail extraction
 
-Proposed 2026-12-12 — submitted for maintainer review; no acceptance decision has been recorded.
+Accepted 2026-12-12 — Craig Randall accepted the cooperative wall-clock deadline as the product baseline (behavior already shipped; unlimited path corrected in v0.1.4).
 
 ## Context and Problem Statement
 
@@ -38,7 +38,7 @@ This ADR evaluates those alternatives now. It does not claim that the alternativ
 
 ## Decision Outcome
 
-**Proposed choice: keep the cooperative wall-clock deadline.** This proposal is not accepted until the maintainer reviews and accepts it.
+**Chosen option: keep the cooperative wall-clock deadline.**
 
 Current behavior:
 
@@ -61,13 +61,21 @@ No claim is made about the original implementation decision-maker’s historical
 
 ### Confirmation
 
-Implementation: `crates/thumbsup-core/src/cover.rs` (`Deadline`, `extract_cover_with_deadline`, `extract_cover_bytes_with_deadline`, and the checkpoint sites in the extraction pipeline).
+**Implementation:** present in `crates/thumbsup-core/src/cover.rs` (`Deadline`, `extract_cover_with_deadline`, `extract_cover_bytes_with_deadline`, and checkpoint sites). Shell config reads `MaxThumbnailMs` from `HKCU\Software\ThumbsUp` (default 5000; `0` means unlimited).
 
-Unit tests cover unlimited vs budgeted construction and that unlimited checks never fail. End-to-end timing under a production budget, and the exact budget the shell extension passes in shipping builds, are not claimed by this ADR.
+**Automated evidence today:**
+- Unit tests cover unlimited vs budgeted construction and that unlimited checks never fail.
+- v0.1.4 fixed the hidden 24-hour path so `None` / unlimited is a real no-deadline path (see CHANGELOG).
+
+**Still useful verification (not blocking acceptance of the decision):**
+- End-to-end timing under a production budget against slow fixtures.
+- Measurement of whether the shipping default (5000 ms) is effective on a pathological corpus.
+
+Record measurement notes under `docs/verification/` when available.
 
 ## Pros and Cons of the Options
 
-### Cooperative wall-clock deadline (proposed)
+### Cooperative wall-clock deadline (chosen)
 
 - Good, because it bounds wall-clock work with low overhead and a typed error.
 - Good, because unlimited remains an explicit, documented mode.

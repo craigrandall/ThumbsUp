@@ -7,7 +7,8 @@ Fails if the count is greater than the committed baseline.
 Intentional decreases are allowed (count may fall without updating the
 baseline). To accept a higher count after a justified comment addition:
 
-  python3 scripts/check-comment-ratchet.py --update-baseline
+  uv run scripts/check-comment-ratchet.py --update-baseline
+  # or: python3 scripts/check-comment-ratchet.py --update-baseline
 
 Then commit the updated scripts/comment-baseline.txt.
 """
@@ -56,7 +57,7 @@ def read_baseline(path: Path) -> int:
     if not path.is_file():
         raise SystemExit(
             f"Missing baseline file: {path}\n"
-            "Create it with: python3 scripts/check-comment-ratchet.py --update-baseline"
+            "Create it with: uv run scripts/check-comment-ratchet.py --update-baseline"
         )
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -70,7 +71,7 @@ def write_baseline(path: Path, value: int) -> None:
     path.write_text(
         f"# Maximum allowed full-line comment count under crates/**/*.rs\n"
         f"# Update intentionally with:\n"
-        f"#   python3 scripts/check-comment-ratchet.py --update-baseline\n"
+        f"#   uv run scripts/check-comment-ratchet.py --update-baseline\n"
         f"{value}\n",
         encoding="utf-8",
     )
@@ -114,7 +115,7 @@ def main() -> int:
         print(
             f"error: comment line count increased ({total} > {baseline}).\n"
             "Remove new comments, or if the increase is intentional:\n"
-            "  python3 scripts/check-comment-ratchet.py --update-baseline\n"
+            "  uv run scripts/check-comment-ratchet.py --update-baseline\n"
             "and commit scripts/comment-baseline.txt.",
             file=sys.stderr,
         )

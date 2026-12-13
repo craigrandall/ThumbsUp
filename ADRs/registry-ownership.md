@@ -2,14 +2,17 @@
 status: "accepted"
 date: 2026-12-09
 decision-makers: Craig Randall
-consulted: ChatGPT
+consulted: AI-assisted review
 informed: n/a — single-developer project
 ---
 
 # Preserve external registry state across ThumbsUp registration lifecycle
 
 Accepted 2026-12-09 — Craig Randall accepted the registry ownership and
-restoration policy. Implementation and verification remain outstanding.
+restoration policy.
+
+Amended 2026-12-12 — Confirmation updated: implementation shipped in v0.1.3;
+full scenario verification matrix remains tracked under `docs/verification/`.
 
 ## Context and Problem Statement
 
@@ -149,10 +152,12 @@ entry point. It must not rely on an unsupported `regsvr32 /i:user` path.
 
 ### Confirmation
 
-The decision is not considered implemented or verified yet.
+**Implementation:** present as of v0.1.3 in `crates/thumbsup-shell/src/registry.rs` (ownership journal under `…\ThumbsUp\Ownership\v1`, per-user and machine scopes, conditional restore/delete, full paths). MSI no longer authors COM / `.epub` / Approved values declaratively; deferred `regsvr32` custom actions call `DllRegisterServer` / `DllUnregisterServer` (see CHANGELOG v0.1.3 and `installer/Product.wxs`).
 
-Implementation must demonstrate all of the following:
+**Automated / in-tree evidence today:**
+- Registration engine and journal logic are in source and exercised by the Windows build path. A full matrix of install/repair/uninstall scenarios is **not** claimed as automated CI coverage.
 
+**Verification still recommended (Windows, record under `docs/verification/`):**
 - Fresh install with no previous handler.
 - Fresh install with a pre-existing handler.
 - Repair when the ThumbsUp registration is unchanged.
@@ -167,9 +172,7 @@ Implementation must demonstrate all of the following:
 - Per-user and machine registration without cross-scope deletion.
 - MSI major upgrade, rollback, repair, and uninstall on Windows.
 
-Record command output, test results, and other verification evidence
-outside this ADR, under `docs/verification/`. Link the resulting records
-here when they exist.
+Link resulting records from this section when they exist.
 
 ## Pros and Cons of the Options
 

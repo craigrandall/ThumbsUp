@@ -18,7 +18,7 @@ edition      = "2021"
 rust-version = "1.74"
 license      = "MIT OR Apache-2.0"
 authors      = ["Craig Randall"]
-repository   = "https://github.com/example/thumbsup"
+repository   = "https://github.com/craigrandall/ThumbsUp"
 description  = "ThumbsUp — Windows 11 File Explorer thumbnail handler for EPUB files"
 
 [workspace.dependencies]

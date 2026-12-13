@@ -40,6 +40,8 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Comment-line ratchet
+        # CI uses python3 directly (no uv install required on the runner).
+        # Locally prefer: uv run scripts/check-comment-ratchet.py
         run: python3 scripts/check-comment-ratchet.py
 
       - name: Lint with Clippy (core)
