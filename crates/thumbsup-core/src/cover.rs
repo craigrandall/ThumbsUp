@@ -15,23 +15,12 @@ use crate::opf::{href_looks_like_image, CoverPolicy, ManifestItem, OpfPackage};
 use crate::path::{dir_of, resolve_href};
 use crate::xhtml::first_img_src;
 
-/// Hard cap on the size of a single file we will read from inside the
-/// archive. This is a defense-in-depth measure against zip-bombs: even if
-/// the outer EPUB is small, an inner cover could be wildly oversized.
-/// 64 MiB comfortably accommodates legitimate 2560px JPEGs.
+/// Hard cap on a single archive member read into memory (zip-bomb defense).
+/// Rationale: `ADRs/archive-resource-limits.md`.
 const MAX_INNER_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Hard cap on the number of entries in the archive's central directory.
-/// Lifted from the DarkThumbs project's [#5] bug, where pathological EPUBs
-/// with 5,000-10,000+ internal files crashed Explorer due to deep parser
-/// recursion. Our streaming parsers don't recurse, but central-directory
-/// allocation still scales linearly with entry count, so we refuse to
-/// even open archives above this threshold.
-///
-/// Real-world legitimate EPUBs have at most a few hundred entries; 50k
-/// is two orders of magnitude headroom.
-///
-/// [#5]: https://github.com/L0garithmic/DarkThumbs/issues/5
+/// Hard cap on central-directory entry count (pathological archive defense).
+/// Rationale: `ADRs/archive-resource-limits.md`.
 const MAX_ARCHIVE_ENTRIES: usize = 50_000;
 
 /// Cooperative wall-clock deadline for the extraction pipeline.
@@ -476,8 +465,8 @@ fn read_zip_file(mut file: zip::read::ZipFile<'_>) -> Result<Vec<u8>> {
         });
     }
 
-    // Use take() so even a fraudulently-declared compressed-size cannot
-    // make us read more than MAX_INNER_FILE_BYTES.
+    // Bound the read even if the declared size is fraudulent; see
+    // `ADRs/archive-resource-limits.md`.
     let mut buf = Vec::with_capacity(declared as usize);
     file.by_ref()
         .take(MAX_INNER_FILE_BYTES + 1)
