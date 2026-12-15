@@ -20,12 +20,10 @@ and measurement results.
 |------|------------------|
 | `registry-ownership-matrix.md` | HKCU install / repair / uninstall / external-change scenarios (all PASS) |
 | `archive-limits-fixtures.md` | Pathological ZIP/EPUB fixtures for entry-count and inner-size refusal (all PASS) |
+| `deadline-budgets.md` | Cooperative deadline behaviour under tight / unlimited budgets (all PASS) |
 
 ## Still useful (optional)
 
 | Suggested file | What to capture |
 |----------------|-----------------|
 | `cover-strategy-corpus.md` | Optional private-corpus strategy-identifier histogram |
-
-Until a file exists, the corresponding Confirmation section simply states
-that the evidence is not yet recorded.

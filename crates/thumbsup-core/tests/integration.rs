@@ -867,3 +867,75 @@ fn refuses_actual_oversized_inner_member() {
         err.0
     );
 }
+
+// ---------------------------------------------------------------------------
+// Cooperative deadline budgets (ADRs/cooperative-deadline-thumbnail-extraction.md)
+// ---------------------------------------------------------------------------
+
+use std::time::{Duration, Instant};
+
+#[test]
+fn deadline_fast_path_succeeds_under_generous_budget() {
+    let bytes = epub3_with_cover_image_property();
+    let start = Instant::now();
+    let r = extract_cover_with_deadline(
+        &bytes,
+        256,
+        CoverPolicy::Strict,
+        NO_LIMIT,
+        Some(Duration::from_secs(5)), // production-scale budget; debug-safe
+    )
+    .expect("tiny EPUB must finish under a 5 s budget");
+    let elapsed = start.elapsed();
+    assert_eq!(r.report.strategy, "epub3-cover-image");
+    eprintln!("deadline_fast_path elapsed: {elapsed:?}");
+}
+
+/// A fixture with non-trivial archive work is aborted by a very tight budget.
+/// Duration::ZERO is already covered by icaros_issue196_*; this uses a
+/// positive but aggressive budget so the measurement is meaningful.
+#[test]
+fn deadline_aborts_moderately_expensive_fixture() {
+    // A few thousand empty members force central-directory work without
+    // approaching the 50_000 hard cap.
+    let bytes = epub_with_moderate_pad(4_000);
+    let err = extract_cover_with_deadline(
+        &bytes,
+        256,
+        CoverPolicy::Strict,
+        NO_LIMIT,
+        Some(Duration::from_millis(1)),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err.0, EpubError::DeadlineExceeded { .. }),
+        "expected DeadlineExceeded, got {:?}",
+        err.0
+    );
+    assert_eq!(err.0.category(), "deadline-exceeded");
+    // Strategy should be one of the early checkpoints.
+    assert!(
+        err.1.strategy.starts_with("deadline-") || err.1.strategy == "too-many-entries",
+        "unexpected strategy {}",
+        err.1.strategy
+    );
+    eprintln!("deadline_abort strategy: {}", err.1.strategy);
+}
+
+/// Unlimited / None path never aborts even on the moderately expensive fixture.
+#[test]
+fn deadline_unlimited_completes_moderately_expensive_fixture() {
+    let bytes = epub_with_moderate_pad(4_000);
+    let start = Instant::now();
+    let r = extract_cover_with_deadline(
+        &bytes,
+        256,
+        CoverPolicy::Strict,
+        NO_LIMIT,
+        None, // real unlimited
+    )
+    .expect("unlimited path must complete");
+    let elapsed = start.elapsed();
+    assert_eq!(r.report.strategy, "epub3-cover-image");
+    eprintln!("deadline_unlimited elapsed: {elapsed:?}");
+}

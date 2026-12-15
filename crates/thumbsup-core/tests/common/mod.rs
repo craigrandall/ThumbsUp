@@ -318,3 +318,9 @@ pub fn patch_uncompressed_size(buf: &mut [u8], claimed_size: u32) {
         }
     }
 }
+
+/// EPUB with enough pad members to make central-directory work non-trivial.
+/// Used for deadline budget measurements; still well under MAX_ARCHIVE_ENTRIES.
+pub fn epub_with_moderate_pad(pad_count: usize) -> Vec<u8> {
+    epub_with_extra_entries(pad_count)
+}
