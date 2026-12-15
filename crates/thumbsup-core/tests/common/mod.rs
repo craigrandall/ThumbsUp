@@ -237,3 +237,84 @@ pub fn epub2_with_meta_cover() -> Vec<u8> {
         .add_file("OEBPS/toc.ncx", b"<ncx/>".to_vec())
         .build()
 }
+
+/// Build a minimal valid EPUB that also contains `extra_entries` empty
+/// dummy members. Used to exercise the `MAX_ARCHIVE_ENTRIES` (50_000)
+/// refusal path.
+///
+/// The resulting archive contains:
+/// - mimetype
+/// - META-INF/container.xml
+/// - OEBPS/content.opf (with a real cover-image declaration)
+/// - OEBPS/images/cover.jpg (tiny JPEG)
+/// - OEBPS/nav.xhtml
+/// - `extra_entries` files named `pad/00000` …
+///
+/// Total central-directory entries ≈ 5 + extra_entries.
+pub fn epub_with_extra_entries(extra_entries: usize) -> Vec<u8> {
+    let cover = solid_jpeg(32, 48, [180, 40, 40]);
+    let opf = br#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata/>
+  <manifest>
+    <item id="cover-img" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+  </manifest>
+  <spine><itemref idref="nav"/></spine>
+</package>"#;
+
+    let mut builder = EpubBuilder::new()
+        .container_xml(standard_container())
+        .opf_xml(opf.to_vec())
+        .add_file("OEBPS/images/cover.jpg", cover)
+        .add_file("OEBPS/nav.xhtml", b"<html/>".to_vec());
+
+    for i in 0..extra_entries {
+        // Empty stored members keep the fixture compact.
+        builder = builder.add_file(&format!("pad/{i:05}"), Vec::new());
+    }
+
+    builder.build()
+}
+
+/// Patch the uncompressed-size fields of the first matching local-file
+/// and central-directory headers so that `ZipFile::size()` reports
+/// `claimed_size`. Actual file data is left unchanged.
+///
+/// This produces the “fraudulent declared size” case that the pre-read
+/// check in `read_zip_file` is designed to catch.
+pub fn patch_uncompressed_size(buf: &mut [u8], claimed_size: u32) {
+    let mut i = 0usize;
+    while i + 30 <= buf.len() {
+        let sig = u32::from_le_bytes(buf[i..i + 4].try_into().unwrap());
+        match sig {
+            // Local file header
+            0x04034b50 => {
+                let name_len = u16::from_le_bytes(buf[i + 26..i + 28].try_into().unwrap()) as usize;
+                let extra_len =
+                    u16::from_le_bytes(buf[i + 28..i + 30].try_into().unwrap()) as usize;
+                let comp_size =
+                    u32::from_le_bytes(buf[i + 18..i + 22].try_into().unwrap()) as usize;
+                // Uncompressed size is at offset 22
+                buf[i + 22..i + 26].copy_from_slice(&claimed_size.to_le_bytes());
+                i += 30 + name_len + extra_len + comp_size;
+            }
+            // Central directory file header
+            0x02014b50 => {
+                if i + 46 > buf.len() {
+                    break;
+                }
+                let name_len = u16::from_le_bytes(buf[i + 28..i + 30].try_into().unwrap()) as usize;
+                let extra_len =
+                    u16::from_le_bytes(buf[i + 30..i + 32].try_into().unwrap()) as usize;
+                let comment_len =
+                    u16::from_le_bytes(buf[i + 32..i + 34].try_into().unwrap()) as usize;
+                // Uncompressed size is at offset 24
+                buf[i + 24..i + 28].copy_from_slice(&claimed_size.to_le_bytes());
+                i += 46 + name_len + extra_len + comment_len;
+            }
+            0x06054b50 => break, // end of central directory
+            _ => i += 1,
+        }
+    }
+}

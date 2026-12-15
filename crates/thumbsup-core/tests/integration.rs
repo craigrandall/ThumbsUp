@@ -766,3 +766,104 @@ fn missing_mimetype_entry_still_extracts_cover() {
         .expect("EPUB without a mimetype entry must still be processable");
     assert_eq!(r.report.cover_path.as_deref(), Some("OEBPS/cover.jpg"));
 }
+
+// ---------------------------------------------------------------------------
+// Archive resource limits (ADRs/archive-resource-limits.md)
+// ---------------------------------------------------------------------------
+
+/// Refuse archives whose central-directory entry count exceeds
+/// `MAX_ARCHIVE_ENTRIES` (50_000). Strategy must be `"too-many-entries"`.
+#[test]
+fn refuses_too_many_archive_entries() {
+    // Base EPUB already has a handful of members; add enough pads to
+    // cross the hard cap.
+    const PAD: usize = 50_000;
+    let bytes = epub_with_extra_entries(PAD);
+
+    let err = extract_cover_bytes(&bytes, CoverPolicy::Strict, NO_LIMIT).unwrap_err();
+    assert!(
+        matches!(
+            err.0,
+            EpubError::TooLarge { size, limit } if size > 50_000 && limit == 50_000
+        ),
+        "expected TooLarge with limit 50_000, got {:?}",
+        err.0
+    );
+    assert_eq!(err.1.strategy, "too-many-entries");
+}
+
+/// Refuse a member whose *declared* uncompressed size exceeds
+/// `MAX_INNER_FILE_BYTES` (64 MiB). The pre-read check in `read_zip_file`
+/// must fire before any large allocation.
+#[test]
+fn refuses_declared_oversized_inner_member() {
+    // Start from a normal small EPUB, then lie about the cover’s size.
+    let mut bytes = epub3_with_cover_image_property();
+    const OVERSIZE: u32 = 65 * 1024 * 1024; // 65 MiB > 64 MiB hard cap
+    patch_uncompressed_size(&mut bytes, OVERSIZE);
+
+    let err = extract_cover_bytes(&bytes, CoverPolicy::Strict, NO_LIMIT).unwrap_err();
+    assert!(
+        matches!(
+            err.0,
+            EpubError::TooLarge { size, limit }
+                if size == OVERSIZE as u64 && limit == 64 * 1024 * 1024
+        ),
+        "expected TooLarge for declared 65 MiB, got {:?}",
+        err.0
+    );
+    // Strategy is whatever stage tried to read the cover
+    assert!(
+        err.1.strategy == "cover-read"
+            || err.1.strategy == "container-read"
+            || err.1.strategy == "opf-read",
+        "unexpected strategy {}",
+        err.1.strategy
+    );
+}
+
+/// The `take(MAX_INNER_FILE_BYTES + 1)` guard must also refuse when the
+/// *actual* bytes read exceed the hard cap (fraudulent small declared
+/// size).  
+///
+/// Building a true 64 MiB+ payload is heavy for routine CI, so this test
+/// is marked `#[ignore]` by default. Run it explicitly when validating
+/// the take() path:
+///
+/// ```text
+/// cargo test -p thumbsup-core --test integration refuses_actual_oversized_inner_member -- --ignored
+/// ```
+#[test]
+#[ignore = "allocates >64 MiB; run manually to confirm take() guard"]
+fn refuses_actual_oversized_inner_member() {
+    // Construct an EPUB whose cover member is genuinely larger than the
+    // hard cap. We keep the image simple (repeating bytes) so generation
+    // is cheap relative to the size.
+    let mut big = Vec::with_capacity(65 * 1024 * 1024);
+    big.resize(65 * 1024 * 1024, 0xAB);
+
+    let opf = br#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata/>
+  <manifest>
+    <item id="cover-img" href="images/cover.bin" media-type="application/octet-stream" properties="cover-image"/>
+  </manifest>
+</package>"#;
+
+    let bytes = EpubBuilder::new()
+        .container_xml(standard_container())
+        .opf_xml(opf.to_vec())
+        .add_file("OEBPS/images/cover.bin", big)
+        .build();
+
+    let err = extract_cover_bytes(&bytes, CoverPolicy::Strict, NO_LIMIT).unwrap_err();
+    assert!(
+        matches!(
+            err.0,
+            EpubError::TooLarge { size, limit }
+                if size > 64 * 1024 * 1024 && limit == 64 * 1024 * 1024
+        ),
+        "expected TooLarge after take() overflow, got {:?}",
+        err.0
+    );
+}

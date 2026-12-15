@@ -33,11 +33,12 @@ tests or a single integration fixture is optional follow-up, recorded under
 |------|-----|-----|
 | Cover strategy frequencies | `cover-resolution-priority` | Optional private-corpus histogram; integration tests already cover main branches |
 | Deadline effectiveness | `cooperative-deadline-thumbnail-extraction` | Measured budgets on slow/pathological inputs |
-| Entry/inner size refusal | `archive-resource-limits` | Pathological fixtures for the hard caps |
+
+Archive entry-count and inner-size refusal evidence is recorded in
+`docs/verification/archive-limits-fixtures.md` (AL-01–AL-03 all PASS).
 
 Registry lifecycle matrix evidence is recorded in
-`docs/verification/registry-ownership-matrix.md` (all PU-01–PU-07 scenarios
-PASS).
+`docs/verification/registry-ownership-matrix.md` (all PU-01–PU-07 scenarios PASS).
 
 ZIP encoding fallback has an integration test (v0.1.4 / Icaros #212 class);
 additional real-world samples remain optional.

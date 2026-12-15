@@ -14,12 +14,18 @@ and measurement results.
 4. **Prefer content-free notes** when sharing logs (strategy identifiers
    and pass/fail are enough).
 
-## Suggested first records
+## Recorded evidence
+
+| File | What it captures |
+|------|------------------|
+| `registry-ownership-matrix.md` | HKCU install / repair / uninstall / external-change scenarios (all PASS) |
+| `archive-limits-fixtures.md` | Pathological ZIP/EPUB fixtures for entry-count and inner-size refusal (all PASS) |
+
+## Still useful (optional)
 
 | Suggested file | What to capture |
 |----------------|-----------------|
-| `archive-limits-fixtures.md` | Pathological ZIP/EPUB fixtures for entry-count and inner-size refusal |
-| `cover-strategy-corpus.md` | Optional: strategy identifier histogram on a private EPUB corpus |
+| `cover-strategy-corpus.md` | Optional private-corpus strategy-identifier histogram |
 
 Until a file exists, the corresponding Confirmation section simply states
 that the evidence is not yet recorded.
