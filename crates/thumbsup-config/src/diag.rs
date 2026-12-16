@@ -147,7 +147,10 @@ mod tests {
     #[test]
     fn strategy_label_covers_primary_ids() {
         assert_eq!(strategy_label("epub3-cover-image"), "EPUB 3 cover-image");
-        assert_eq!(strategy_label("first-image-fallback"), "First image fallback");
+        assert_eq!(
+            strategy_label("first-image-fallback"),
+            "First image fallback"
+        );
         assert_eq!(strategy_label("deadline-post-decode"), "Deadline exceeded");
     }
 }
