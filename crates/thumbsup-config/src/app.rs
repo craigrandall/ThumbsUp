@@ -129,14 +129,28 @@ impl ConfigApp {
 
         ui.add_space(12.0);
         ui.heading("Fallback strategy");
-        ui.label("When no compliant cover is declared in the OPF:");
+        ui.label("When no declared cover is found in the OPF:");
+        ui.label(
+            egui::RichText::new(
+                "Default is Strict: never picks an arbitrary first manifest image \
+                 (avoids surprise wrong covers). First-image is opt-in only.",
+            )
+            .small()
+            .weak(),
+        );
         for policy in [FallbackPolicy::Strict, FallbackPolicy::FirstImage] {
-            ui.radio_value(&mut self.settings.fallback_policy, policy, policy.label());
+            ui.radio_value(&mut self.settings.fallback_policy, policy, policy.label())
+                .on_hover_text(policy.tooltip());
         }
 
         ui.add_space(12.0);
         ui.heading("Logging");
-        ui.checkbox(&mut self.settings.logging_enabled, "Write diagnostics log");
+        ui.checkbox(&mut self.settings.logging_enabled, "Write diagnostics log")
+            .on_hover_text(
+                "When enabled, each thumbnail attempt is logged with the cover \
+                 strategy id (e.g. epub3-cover-image). Use the Diagnostics tab \
+                 to see which strategy produced a given result.",
+            );
         ui.horizontal(|ui| {
             ui.label("Log file:");
             ui.text_edit_singleline(&mut self.settings.log_path);
@@ -260,10 +274,10 @@ impl ConfigApp {
             );
         }
         ui.label(
-            "Tip: when logging is enabled, every line is also written to \
-             OutputDebugString and is visible live in Sysinternals \
-             DebugView (filter on \"[ThumbsUp]\"). Useful for \
-             diagnosing thumbnail issues without restarting Explorer.",
+            "Each row includes the cover **strategy** that ran (e.g. epub3-cover-image). \
+             That answers which resolution path produced the thumbnail without changing \
+             cover selection. Tip: lines are also sent to OutputDebugString; filter \
+             DebugView on \"[ThumbsUp]\".",
         );
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -285,6 +299,7 @@ impl ConfigApp {
                 ui.strong("Time");
                 ui.strong("File");
                 ui.strong("Outcome");
+                ui.strong("Strategy");
                 ui.strong("Detail");
                 ui.end_row();
                 for entry in &self.diagnostics {
@@ -296,6 +311,7 @@ impl ConfigApp {
                         egui::Color32::LIGHT_RED
                     };
                     ui.colored_label(color, &entry.outcome);
+                    ui.label(diag::strategy_display(&entry.strategy));
                     ui.label(&entry.detail);
                     ui.end_row();
                 }

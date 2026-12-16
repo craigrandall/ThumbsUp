@@ -22,6 +22,10 @@ Current product version: **0.1.4** (see workspace `Cargo.toml` and
   that defers COM registration to the DLL (v0.1.3+).
 - Batch tools: `thumbsup-extract`, `thumbsup-analyze`.
 - Image decode whitelist: JPEG, PNG, GIF.
+- Diagnostics strategy presentation: GUI parses `strategy=` and shows a
+  Strategy column; Settings labels stress Strict as the default against
+  surprise first-image covers (`ADRs/diagnostics-strategy-presentation.md`).
+  Logging remains off by default.
 
 ## Implemented; fuller verification still useful
 
@@ -44,6 +48,11 @@ Cooperative deadline budget evidence is recorded in
 
 ZIP encoding fallback has an integration test (v0.1.4 / Icaros #212 class);
 additional real-world samples remain optional.
+
+**Pass A (wrong-cover risk):** default `FallbackPolicy` is Strict (no surprise
+first-image). Strategy visibility is a Diagnostics/Settings presentation
+change only; cover resolution order is unchanged. No release tag for this
+docs/UI work (still v0.1.4).
 
 ## Explicitly out of scope (see roadmap)
 

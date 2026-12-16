@@ -24,10 +24,26 @@ impl FallbackPolicy {
             _ => FallbackPolicy::Strict,
         }
     }
+    /// Radio label: Strict is the safe default against arbitrary first-image covers.
     pub fn label(self) -> &'static str {
         match self {
-            FallbackPolicy::Strict => "Strict (spec-compliant only)",
-            FallbackPolicy::FirstImage => "First image in archive",
+            FallbackPolicy::Strict => "Strict (default — no first-image)",
+            FallbackPolicy::FirstImage => "First image in manifest (opt-in)",
+        }
+    }
+    /// Hover text for Settings radios.
+    pub fn tooltip(self) -> &'static str {
+        match self {
+            FallbackPolicy::Strict => {
+                "Uses EPUB 3 cover-image, EPUB 2 meta cover, conventional ids, \
+                 and guide references only. Never picks an arbitrary first \
+                 manifest image. Prefer this to avoid surprise wrong covers."
+            }
+            FallbackPolicy::FirstImage => {
+                "If no declared or conventional cover is found, uses the first \
+                 image item in the OPF manifest. Can select interior art or \
+                 logos instead of the intended cover — enable only when needed."
+            }
         }
     }
 }

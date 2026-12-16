@@ -135,14 +135,15 @@ impl IThumbnailProvider_Impl for EpubThumbnailProvider_Impl {
                     *phbmp = hbmp;
                     *pdwalpha = WTSAT_ARGB;
                 }
+                // Put strategy= first so Diagnostics and DebugView scan easily.
                 log_event(
                     &cfg,
                     "<stream>",
                     "ok",
                     &format!(
-                        "v{} strategy={} path={:?} mt={:?}",
-                        extracted.report.epub_version_major,
+                        "strategy={} v{} path={:?} mt={:?}",
                         extracted.report.strategy,
+                        extracted.report.epub_version_major,
                         extracted.report.cover_path,
                         extracted.report.cover_media_type,
                     ),
@@ -155,8 +156,8 @@ impl IThumbnailProvider_Impl for EpubThumbnailProvider_Impl {
                     "<stream>",
                     err.category(),
                     &format!(
-                        "v{} strategy={} err={}",
-                        report.epub_version_major, report.strategy, err
+                        "strategy={} v{} err={}",
+                        report.strategy, report.epub_version_major, err
                     ),
                 );
                 // Translate every failure into WTS_E_FAILEDEXTRACTION so
