@@ -1,0 +1,54 @@
+   Compiling thumbsup-shell v0.1.0 (/tmp/thumbsup-reg-test)
+    Finished test [unoptimized + debuginfo] target(s) in 0.76s
+     Running unittests src/lib.rs (target/debug/deps/thumbsup_shell-5a9051e9bee59bed)
+
+running 46 tests
+test registry::tests::compat_legacy_migrate_register_uninstall_restores_previous ... ok
+test registry::tests::compat_r01_fresh_install_no_prior ... ok
+test registry::tests::compat_r02_preexisting_handler ... ok
+test registry::tests::compat_r03_repair_unchanged ... ok
+test registry::tests::compat_r04_external_change_then_repair ... ok
+test registry::tests::compat_r06_uninstall_after_external_leaves_it ... ok
+test registry::tests::compat_r07_unrelated_preserved ... ok
+test registry::tests::compat_r09_threading_model_roundtrip ... ok
+test registry::tests::compat_r11_scope_isolation ... ok
+test registry::tests::compat_r14_missing_journal_still_legacy ... ok
+test registry::tests::compat_r23_write_fail_before_no_mutation ... ok
+test registry::tests::compat_r24_interrupt_before_any_write_direct_unregister ... ok
+test registry::tests::compat_r24_interrupt_before_final_journal_then_recover ... ok
+test registry::tests::compat_r24_fail_after_last_value_write_then_recover ... ok
+test registry::tests::compat_r25_delete_fail_retains_journal_retry_succeeds ... ok
+test registry::tests::compat_r26_r27_intermediate_keys ... ok
+test registry::tests::compat_r29_required_failure_returns_err ... ok
+test registry::tests::compat_r30_machine_approved ... ok
+test registry::tests::compat_r31_machine_includes_approved ... ok
+test registry::tests::harness_r21_api_distinguishes_absence_and_error ... ok
+test registry::tests::harness_zero_length_roundtrip_in_journal_entry ... ok
+test registry::tests::harness_zero_length_value_preserved ... ok
+test registry::tests::journal_entry_roundtrip ... ok
+test registry::tests::compat_r31_fail_mid_retry_uninstall_restores_all_managed ... ok
+test registry::tests::journal_validation_accepts_managed_paths ... ok
+test registry::tests::journal_validation_rejects_arbitrary_path ... ok
+test registry::tests::journal_validation_rejects_descendant_not_in_prefix_set ... ok
+test registry::tests::reg_value_string_roundtrip_shape ... ok
+test registry::tests::journal_validation_rejects_unrelated_value_in_clsid_tree ... ok
+test registry::tests::target_legacy_missing_journal_assoc_ours_previous_restores ... ok
+test registry::tests::target_r14_missing_journal_no_destructive_legacy ... ok
+test registry::tests::target_r15_corrupt_journal_not_absent ... ok
+test registry::tests::target_legacy_migrate_register_uninstall_restores_previous ... ok
+test registry::tests::target_r19b_no_migrate_when_association_replaced ... ok
+test registry::tests::target_r19_migrate_only_when_association_ours ... ok
+test registry::tests::target_r20_foreign_handler_protected ... ok
+test registry::tests::target_r24_interrupt_before_any_write_direct_unregister ... ok
+test registry::tests::target_r24_interrupt_before_final_journal_then_recover ... ok
+test registry::tests::target_r24_keys_created_before_provisional_remain_unowned ... ok
+test registry::tests::target_r24_preexisting_desired_preserved_on_interrupt_unregister ... ok
+test registry::tests::target_r24_partial_writes_direct_unregister_restores_exact ... ok
+test registry::tests::target_r24_provisional_journal_roundtrips_original_and_installed ... ok
+test registry::tests::target_r24_retry_does_not_claim_unrecorded_keys ... ok
+test registry::tests::target_r25_restore_fail_retains_journal_retry_succeeds ... ok
+test registry::tests::target_unregister_rejects_journal_with_foreign_path ... ok
+test registry::tests::target_r25_delete_fail_retains_journal_retry_succeeds ... ok
+
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

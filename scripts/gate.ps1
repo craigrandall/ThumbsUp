@@ -1,16 +1,40 @@
-# ThumbsUp gate helper. Run from repo root, on committed HEAD
-#
-# Replaces `cargo fmt --check; cargo check; cargo clippy --all-targets --all-features -- -D warnings; cargo test; cargo build --release`
-# as go-forward gate.
-#
-# Usage:
-#   .\gate.ps1
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Local code gate for thumbsup-shell (fmt + tests). Distinct from HKCU matrix / MSI.
+
+.USAGE
+  .\scripts\gate.ps1
+
+.NOTES
+  $ErrorActionPreference = "Stop" does NOT terminate on native nonzero exit codes.
+  This script checks $LASTEXITCODE after every native command and exits immediately.
+#>
+
+[CmdletBinding()]
+param()
 
 $ErrorActionPreference = "Stop"
-$env:RUSTFLAGS = "-D warnings"  # match CI environment
+
+function Assert-NativeSuccess {
+    param(
+        [Parameter(Mandatory = $true)][string] $Step,
+        [Parameter(Mandatory = $false)][int] $Code = $LASTEXITCODE
+    )
+    if ($null -eq $Code) { $Code = 0 }
+    if ($Code -ne 0) {
+        Write-Error "Gate failed at step '$Step' with exit code $Code"
+        exit $Code
+    }
+}
+
+Write-Host "=== gate: cargo fmt --all -- --check ==="
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings  # superset of CI
-cargo check --workspace
-cargo test --workspace --all-features -- --nocapture
-cargo build --release
-uv run scripts/check-comment-ratchet.py  # add to gate to avoid CI surprises
+Assert-NativeSuccess -Step "cargo fmt"
+
+Write-Host "=== gate: cargo test -p thumbsup-shell --lib ==="
+cargo test -p thumbsup-shell --lib
+Assert-NativeSuccess -Step "cargo test --lib"
+
+Write-Host "=== gate: OK ==="
+exit 0

@@ -1,0 +1,43 @@
+   Compiling thumbsup-shell v0.1.0 (/tmp/thumbsup-reg-test)
+    Finished test [unoptimized + debuginfo] target(s) in 0.78s
+     Running unittests src/lib.rs (target/debug/deps/thumbsup_shell-5a9051e9bee59bed)
+
+running 1 test
+test registry::tests::target_r24_provisional_journal_roundtrips_original_and_installed ... FAILED
+
+failures:
+
+---- registry::tests::target_r24_provisional_journal_roundtrips_original_and_installed stdout ----
+thread 'registry::tests::target_r24_provisional_journal_roundtrips_original_and_installed' panicked at src/registry/tests.rs:974:40:
+intended installed recorded
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    registry::tests::target_r24_provisional_journal_roundtrips_original_and_installed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+    Finished test [unoptimized + debuginfo] target(s) in 0.03s
+     Running unittests src/lib.rs (target/debug/deps/thumbsup_shell-5a9051e9bee59bed)
+
+running 1 test
+test registry::tests::target_r24_partial_writes_direct_unregister_restores_exact ... FAILED
+
+failures:
+
+---- registry::tests::target_r24_partial_writes_direct_unregister_restores_exact stdout ----
+thread 'registry::tests::target_r24_partial_writes_direct_unregister_restores_exact' panicked at src/registry/tests.rs:1085:5:
+assertion `left == right` failed
+  left: "ThumbsUp EPUB Thumbnail Handler"
+ right: "{OLD_FRIENDLY}"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    registry::tests::target_r24_partial_writes_direct_unregister_restores_exact
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

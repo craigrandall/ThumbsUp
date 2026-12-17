@@ -59,67 +59,62 @@ fn clsid_guid_string() -> String {
     CLSID_STR.to_string()
 }
 
-/// Allow-list of paths a journal may legitimately manage for `scope`.
-///
-/// A syntactically valid journal must not authorize arbitrary registry writes.
-fn path_allowed_for_scope(scope: Scope, full_path: &str, name: &str, clsid_guid: &str) -> bool {
-    let classes = scope.classes_subkey();
-    let clsid_prefix = format!(r"{classes}\CLSID\{clsid_guid}");
-    let assoc = format!(r"{classes}\{EPUB_EXTENSION}\ShellEx\{SHELLEX_THUMBNAIL_PROVIDER_KEY}");
-    let path_l = full_path.to_ascii_lowercase();
-    let clsid_l = clsid_prefix.to_ascii_lowercase();
-    let assoc_l = assoc.to_ascii_lowercase();
-
-    if path_l == assoc_l || path_l.starts_with(&(assoc_l.clone() + "\\")) {
-        return name.is_empty() || name.eq_ignore_ascii_case("");
-    }
-    if path_l == clsid_l || path_l.starts_with(&(clsid_l + "\\")) {
-        return true;
-    }
-    if scope == Scope::Machine {
-        let approved = r"software\microsoft\windows\currentversion\shell extensions\approved";
-        if path_l == approved && name.eq_ignore_ascii_case(clsid_guid) {
-            return true;
-        }
-    }
-    false
+/// Exact (path, name) pairs the engine manages for `scope` + clsid + dll.
+/// Used for journal validation — no subtree wildcard.
+fn managed_path_name_set(scope: Scope, clsid_guid: &str, dll_path: &str) -> Vec<(String, String)> {
+    managed_values(scope, clsid_guid, dll_path)
+        .into_iter()
+        .map(|m| (m.full_path, m.name))
+        .collect()
 }
 
-fn key_allowed_for_scope(scope: Scope, key: &str, clsid_guid: &str) -> bool {
-    let classes = scope.classes_subkey();
-    let clsid_prefix = format!(r"{classes}\CLSID\{clsid_guid}");
-    let assoc_root = format!(r"{classes}\{EPUB_EXTENSION}");
-    let path_l = key.to_ascii_lowercase();
-    let clsid_l = clsid_prefix.to_ascii_lowercase();
-    let assoc_l = assoc_root.to_ascii_lowercase();
-    if path_l == clsid_l || path_l.starts_with(&(clsid_l + "\\")) {
-        return true;
-    }
-    if path_l == assoc_l || path_l.starts_with(&(assoc_l + "\\")) {
-        return true;
-    }
-    if scope == Scope::Machine {
-        const APPROVED: &str =
-            "software\\microsoft\\windows\\currentversion\\shell extensions\\approved";
-        // The leaf itself, or any intermediate key created on the way to it
-        // (e.g. SOFTWARE, SOFTWARE\Microsoft) — ensure_key_path records those.
-        if path_l == APPROVED || APPROVED.starts_with(&(path_l.clone() + "\\")) {
-            return true;
+/// Exact intermediate key prefixes that `ensure_key_path` may create for the
+/// managed paths of this scope. No descendant keys beyond those prefixes.
+fn allowed_created_key_prefixes(scope: Scope, clsid_guid: &str, dll_path: &str) -> Vec<String> {
+    let mut prefixes = Vec::new();
+    for m in managed_values(scope, clsid_guid, dll_path) {
+        let mut acc = String::new();
+        for seg in m.full_path.split('\\').filter(|s| !s.is_empty()) {
+            if !acc.is_empty() {
+                acc.push('\\');
+            }
+            acc.push_str(seg);
+            if !prefixes
+                .iter()
+                .any(|p: &String| p.eq_ignore_ascii_case(&acc))
+            {
+                prefixes.push(acc.clone());
+            }
         }
     }
-    // Intermediate prefixes under Software\Classes that lead to our trees.
-    let classes_l = classes.to_ascii_lowercase();
-    path_l == classes_l || path_l == format!(r"{classes_l}\clsid")
+    prefixes
 }
 
-/// Validate journal managed paths and created keys against the scope allow-list.
+fn path_name_allowed(allowed: &[(String, String)], full_path: &str, name: &str) -> bool {
+    allowed
+        .iter()
+        .any(|(p, n)| p.eq_ignore_ascii_case(full_path) && n.eq_ignore_ascii_case(name))
+}
+
+fn key_prefix_allowed(prefixes: &[String], key: &str) -> bool {
+    prefixes.iter().any(|p| p.eq_ignore_ascii_case(key))
+}
+
+/// Validate journal managed paths and created keys against the *exact* set
+/// derived from `managed_values` for the selected scope (no subtree allow-list).
 pub fn validate_journal(
     scope: Scope,
     journal: &Journal,
     clsid_guid: &str,
 ) -> Result<(), RegistryError> {
+    // dll_path is only used to build the managed set shape; the path/name pairs
+    // do not depend on the concrete dll string for validation purposes.
+    let dll_placeholder = "";
+    let allowed = managed_path_name_set(scope, clsid_guid, dll_placeholder);
+    let key_prefixes = allowed_created_key_prefixes(scope, clsid_guid, dll_placeholder);
+
     for e in &journal.entries {
-        if !path_allowed_for_scope(scope, &e.full_path, &e.name, clsid_guid) {
+        if !path_name_allowed(&allowed, &e.full_path, &e.name) {
             return Err(RegistryError::message(format!(
                 "ownership journal path not allow-listed for scope: {}\\{}",
                 e.full_path, e.name
@@ -127,7 +122,7 @@ pub fn validate_journal(
         }
     }
     for k in &journal.created_keys {
-        if !key_allowed_for_scope(scope, k, clsid_guid) {
+        if !key_prefix_allowed(&key_prefixes, k) {
             return Err(RegistryError::message(format!(
                 "ownership journal created_key not allow-listed for scope: {k}"
             )));
@@ -185,25 +180,22 @@ fn save_journal<B: RegistryBackend + ?Sized>(
     )
 }
 
-/// Clear the ownership journal. Propagates delete errors so callers can retain
-/// the journal when cleanup is incomplete (R-25).
+/// Clear the ownership journal value. Propagates delete errors so callers can
+/// retain the journal when managed cleanup is incomplete (R-25).
+///
+/// After the journal value is successfully deleted, removal of the now-empty
+/// ownership key is best-effort only: a failure there must not turn a successful
+/// uninstall into an error.
 fn clear_journal<B: RegistryBackend + ?Sized>(
     backend: &mut B,
     scope: Scope,
 ) -> Result<(), RegistryError> {
     backend.delete_value(scope.ownership_hive(), scope.ownership_path(), "journal")?;
-    match backend.key_is_empty(scope.ownership_hive(), scope.ownership_path()) {
-        Ok(true) => {
-            // Key empty: best-effort delete of the ownership key itself.
-            // Absence after delete is success; other errors propagate.
-            match backend.delete_key(scope.ownership_hive(), scope.ownership_path()) {
-                Ok(()) => Ok(()),
-                Err(e) => Err(e),
-            }
-        }
-        Ok(false) => Ok(()),
-        Err(e) => Err(e),
+    // Best-effort empty-key cleanup of the ownership key itself.
+    if let Ok(true) = backend.key_is_empty(scope.ownership_hive(), scope.ownership_path()) {
+        let _ = backend.delete_key(scope.ownership_hive(), scope.ownership_path());
     }
+    Ok(())
 }
 
 /// Compat: map read Err → None (matches historical `read_raw`).
@@ -228,7 +220,6 @@ fn read_policy<B: RegistryBackend + ?Sized>(
 ) -> Result<Option<RegValue>, RegistryError> {
     match mode {
         PolicyMode::Compat => read_compat(backend, hive, path, name),
-        #[cfg(test)]
         PolicyMode::Target => backend.read_value(hive, path, name),
     }
 }
@@ -267,7 +258,12 @@ pub fn try_migrate_previous_handler<B: RegistryBackend + ?Sized>(
 
     if let Some(prev) = previous {
         if !prev.is_empty() && !prev.eq_ignore_ascii_case(clsid_guid) {
+            // original = foreign previous; installed = current (ours) so the
+            // ordinary current==installed matching rule restores on unregister.
             j.set_original(&assoc_path, "", Some(RegValue::string(&prev)));
+            if let Some(cur) = current_assoc {
+                j.set_installed(&assoc_path, "", Some(cur));
+            }
         }
     }
     Ok(j)
@@ -287,25 +283,16 @@ fn load_journal_for_register<B: RegistryBackend + ?Sized>(
         JournalLoad::Missing => try_migrate_previous_handler(backend, scope, clsid_guid),
         JournalLoad::Corrupt => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
-            #[cfg(test)]
             PolicyMode::Target => Err(RegistryError::message(
                 "ownership journal is corrupt; refusing register mutation",
             )),
         },
-        #[cfg(not(test))]
-        JournalLoad::UnsupportedVersion { .. } => {
-            try_migrate_previous_handler(backend, scope, clsid_guid)
-        }
-        #[cfg(test)]
         JournalLoad::UnsupportedVersion { found } => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
             PolicyMode::Target => Err(RegistryError::message(format!(
                 "ownership journal version {found} unsupported; refusing register mutation"
             ))),
         },
-        #[cfg(not(test))]
-        JournalLoad::Unreadable(_) => try_migrate_previous_handler(backend, scope, clsid_guid),
-        #[cfg(test)]
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
             PolicyMode::Target => Err(e),
@@ -338,6 +325,12 @@ fn verify_association<B: RegistryBackend + ?Sized>(
 
 /// Snapshot originals for managed values without overwriting migration or
 /// provisional journal originals (legacy migration + R-24 recovery).
+///
+/// When there is no prior entry and the live value already equals `desired`,
+/// record `original = Some(desired)` (pre-existing same value). Without journal
+/// evidence we must not treat that value as created-by-us; an interrupted
+/// register + unregister must leave it intact (restore is a no-op write of the
+/// same bytes) rather than delete it.
 fn snapshot_originals<B: RegistryBackend + ?Sized>(
     backend: &B,
     mode: PolicyMode,
@@ -354,10 +347,9 @@ fn snapshot_originals<B: RegistryBackend + ?Sized>(
         } else if journal.has_entry(&m.full_path, &m.name) {
             // Migration or provisional journal already decided the original — keep it.
         } else if current.as_ref() == Some(&m.desired) {
-            // Already looks like our install and no journal evidence of a prior
-            // value: treat as we-created (original absent). Avoids claiming our
-            // own desired bytes as the restoration target after an incomplete op.
-            journal.set_original(&m.full_path, &m.name, None);
+            // Pre-existing value already equals desired: record it as the original
+            // so uninstall restores the same bytes (no delete of foreign content).
+            journal.set_original(&m.full_path, &m.name, current.clone());
         } else {
             journal.set_original(&m.full_path, &m.name, current.clone());
         }
@@ -366,6 +358,22 @@ fn snapshot_originals<B: RegistryBackend + ?Sized>(
 }
 
 /// Register / repair using the shared engine.
+///
+/// Sequence (R-24 provisional-installed model):
+/// 1. Load / migrate journal
+/// 2. Snapshot originals
+/// 3. Record *intended* installed = desired for every managed entry
+/// 4. Ensure key paths; collect created_keys into the journal
+/// 5. Persist provisional journal (originals + intended installed + created_keys)
+///    — `installed` here is the expected ThumbsUp value, **not** proof the write
+///      has already occurred
+/// 6. Write managed values
+/// 7. Verify association
+/// 8. Final journal save
+///
+/// Created-key policy (conservative): keys created after the last persisted
+/// journal and before the next successful save are unowned. Retry never infers
+/// ownership solely from a key's current existence. Unrecorded keys may remain.
 pub fn register_with<B: RegistryBackend + ?Sized>(
     backend: &mut B,
     scope: Scope,
@@ -378,19 +386,8 @@ pub fn register_with<B: RegistryBackend + ?Sized>(
 
     snapshot_originals(backend, mode, &managed, &mut journal)?;
 
-    // R-24: persist originals *before* mutating managed values so a mid-register
-    // failure still leaves a restorable journal for retry + uninstall.
-    save_journal(backend, scope, &journal)?;
-
-    let mut created_keys = Vec::new();
+    // Intended installed values go into the provisional journal before any write.
     for m in &managed {
-        let created = ensure_key_path(backend, m.hive, &m.full_path)?;
-        for k in created {
-            if !created_keys.contains(&k) {
-                created_keys.push(k);
-            }
-        }
-        backend.write_value(m.hive, &m.full_path, &m.name, &m.desired)?;
         journal.set_installed(&m.full_path, &m.name, Some(m.desired.clone()));
         journal.set_we_created_value(
             &m.full_path,
@@ -399,10 +396,32 @@ pub fn register_with<B: RegistryBackend + ?Sized>(
         );
     }
 
+    // Ensure keys and record created_keys before the provisional save so a
+    // crash after this point still owns the keys we just created.
+    let mut created_keys = Vec::new();
+    for m in &managed {
+        let created = ensure_key_path(backend, m.hive, &m.full_path)?;
+        for k in created {
+            if !created_keys.contains(&k) {
+                created_keys.push(k);
+            }
+        }
+    }
     for k in created_keys {
         if !journal.created_keys.contains(&k) {
             journal.created_keys.push(k);
         }
+    }
+
+    // Provisional save: originals + intended installed + created_keys.
+    // Window remaining: only the ensure_key_path loop itself (keys created,
+    // process dies before this save). Those unrecorded keys stay unowned.
+    save_journal(backend, scope, &journal)?;
+
+    // Now write managed values. Interrupt here leaves provisional journal with
+    // intended installed; unregister uses current == installed to restore.
+    for m in &managed {
+        backend.write_value(m.hive, &m.full_path, &m.name, &m.desired)?;
     }
 
     verify_association(backend, scope, &clsid_guid)?;
@@ -457,6 +476,18 @@ fn hive_for_managed_path(scope: Scope, full_path: &str) -> Hive {
 }
 
 /// Unregister using the shared engine.
+///
+/// Matching rule (sole rule for both completed and interrupted registration):
+/// restore or delete only when `current == installed`. The provisional journal
+/// records intended `installed` before any managed write, so an interrupted
+/// registration still restores correctly under this rule.
+///
+/// Journal deletion occurs only after all required managed-value restoration
+/// and empty-key cleanup succeed.
+///
+/// Target + missing journal: evidence-gated migrate only. A missing journal is
+/// never treated as proof of a legacy installation that authorizes deletion of
+/// unrecorded keys.
 pub fn unregister_with<B: RegistryBackend + ?Sized>(
     backend: &mut B,
     scope: Scope,
@@ -471,9 +502,10 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
         }
         JournalLoad::Missing => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
-            #[cfg(test)]
             PolicyMode::Target => {
                 // Safe path: evidence-gated migrate then policy, or no-op.
+                // Missing journal is not proof of a legacy install; unrecorded
+                // keys are never claimed or deleted here.
                 let j = try_migrate_previous_handler(backend, scope, &clsid_guid)?;
                 if j.entries.is_empty() && j.created_keys.is_empty() {
                     return Ok(());
@@ -484,18 +516,12 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
         },
         JournalLoad::Corrupt => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
-            #[cfg(test)]
             PolicyMode::Target => {
                 return Err(RegistryError::message(
                     "ownership journal corrupt; refusing unregister mutation",
                 ))
             }
         },
-        #[cfg(not(test))]
-        JournalLoad::UnsupportedVersion { .. } => {
-            return legacy_unregister(backend, scope, &clsid_guid);
-        }
-        #[cfg(test)]
         JournalLoad::UnsupportedVersion { found } => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
             PolicyMode::Target => {
@@ -504,20 +530,14 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
                 )))
             }
         },
-        #[cfg(not(test))]
-        JournalLoad::Unreadable(_) => {
-            return legacy_unregister(backend, scope, &clsid_guid);
-        }
-        #[cfg(test)]
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
             PolicyMode::Target => return Err(e),
         },
     };
 
-    // Matching rule: restore/delete only when the live value still equals the
-    // journal's installed snapshot. R-24 recovery relies on retry-register to
-    // finish writing `installed` after a provisional originals-only save.
+    // Matching rule: restore/delete only when live value equals journal's
+    // installed snapshot (intended or final).
     let paths = journal.all_managed_paths();
     for (full_path, name) in paths.into_iter().rev() {
         let hive = hive_for_managed_path(scope, &full_path);
@@ -535,6 +555,7 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
                 }
             }
         }
+        // else: external change or never written — leave unchanged.
     }
 
     let mut keys = journal.created_keys.clone();
@@ -547,7 +568,8 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
         }
     }
 
-    // Only clear the journal after successful cleanup (R-25).
+    // Journal deletion only after all required managed-value restoration and
+    // recorded-key cleanup succeed.
     clear_journal(backend, scope)?;
     Ok(())
 }

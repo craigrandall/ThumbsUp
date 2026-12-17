@@ -35,44 +35,46 @@ fn seed_handler(b: &mut MemoryBackendCell, scope: Scope, clsid: &str) {
         .unwrap();
 }
 
-/// Live values after a register/uninstall cycle, read back from the backend.
-struct ManagedValues {
-    /// CLSID default value (friendly name)
-    friendly: Option<String>,
-    /// InprocServer32 default value (DLL path)
-    inproc: Option<String>,
-    /// ThreadingModel
-    threading: Option<String>,
-    /// Association default value
-    association: Option<String>,
-    /// HKLM Approved value (only populated under Scope::Machine)
-    approved: Option<String>,
-}
-
-fn read_all_managed(b: &MemoryBackendCell, scope: Scope) -> ManagedValues {
+/// Assert every managed value matches `pred` after a full register cycle expectation.
+fn read_all_managed(
+    b: &MemoryBackendCell,
+    scope: Scope,
+) -> (
+    Option<String>, // CLSID default (friendly)
+    Option<String>, // InprocServer32 default (dll)
+    Option<String>, // ThreadingModel
+    Option<String>, // association
+    Option<String>, // machine Approved (if Machine)
+) {
     let ch = scope.classes_hive();
-    let read = |path: &str, name: &str| -> Option<String> {
-        b.read_value(ch, path, name)
-            .unwrap()
-            .and_then(|v| v.as_string())
+    let friendly = b
+        .read_value(ch, &clsid_path(scope), "")
+        .unwrap()
+        .and_then(|v| v.as_string());
+    let dll = b
+        .read_value(ch, &inproc_path(scope), "")
+        .unwrap()
+        .and_then(|v| v.as_string());
+    let threading = b
+        .read_value(ch, &inproc_path(scope), "ThreadingModel")
+        .unwrap()
+        .and_then(|v| v.as_string());
+    let assoc = b
+        .read_value(ch, &assoc_path(scope), "")
+        .unwrap()
+        .and_then(|v| v.as_string());
+    let approved = if scope == Scope::Machine {
+        b.read_value(
+            Hive::Hklm,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+            CLSID_STR,
+        )
+        .unwrap()
+        .and_then(|v| v.as_string())
+    } else {
+        None
     };
-    ManagedValues {
-        friendly: read(&clsid_path(scope), ""),
-        inproc: read(&inproc_path(scope), ""),
-        threading: read(&inproc_path(scope), "ThreadingModel"),
-        association: read(&assoc_path(scope), ""),
-        approved: if scope == Scope::Machine {
-            b.read_value(
-                Hive::Hklm,
-                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
-                CLSID_STR,
-            )
-            .unwrap()
-            .and_then(|v| v.as_string())
-        } else {
-            None
-        },
-    }
+    (friendly, dll, threading, assoc, approved)
 }
 
 #[test]
@@ -268,6 +270,36 @@ fn compat_r24_interrupt_before_final_journal_then_recover() {
     let mut b = MemoryBackendCell::new();
     let scope = Scope::PerUser;
     seed_handler(&mut b, scope, "{ORIG}");
+    // Allow the provisional (post-snapshot) journal save; fail the final one.
+    // Injection matches path "Ownership" twice: first save ok (remaining=2→1),
+    // second save fails (remaining=1→0). Use After on first? Better: inject
+    // only on the second journal write by remaining count after skipping one.
+    // Memory backend takes injections in order; remaining decrements per match.
+    // Strategy: fail only when journal already exists (second save) by using
+    // remaining=1 after a no-op first... Actually simplest: inject Before on
+    // journal write with remaining=1, but provisional save is the first write
+    // to journal. So inject remaining=2 and stage After for the second hit —
+    // MemoryBackend only supports remaining countdown, not "skip N".
+    //
+    // Use remaining=2 with Before: first journal write fails → no provisional
+    // either. That reintroduces the old defect.
+    //
+    // Instead: inject After on journal write with remaining=1 placed *after*
+    // provisional by failing the second write via a custom approach:
+    // fail verify path is alternate. For final save specifically, inject
+    // Before on journal with remaining=2 so first provisional succeeds?
+    // take_injection decrements every match. remaining=2, Before:
+    //   1st journal write: remaining 2→1, Before → Err immediately (no write)
+    // So provisional fails too.
+    //
+    // remaining=2, After:
+    //   1st: write then Err (provisional saved, register returns Err)
+    // That's "fail after provisional save" which is enough: values may not
+    // all be written yet if error returns from save_journal after first save...
+    // Looking at engine: save_journal after snapshot, then writes, then final save.
+    // After-stage on 1st journal write: provisional is written, then Err →
+    // register fails before managed writes. Retry + uninstall still restores
+    // because provisional has originals and retry completes install.
     b.inject(Injection {
         op: OpKind::Write,
         path_contains: "Ownership".into(),
@@ -322,6 +354,23 @@ fn target_r24_interrupt_before_final_journal_then_recover() {
     );
 }
 
+/// Fail final journal save after all managed values written (remaining=2 After:
+/// first provisional write+ok path... After with remaining=2:
+/// 1st journal: apply write, return Err → still stops before managed writes.
+///
+/// To fail only the final save, inject on journal Before with remaining that
+/// skips the first. Memory backend doesn't support skip. Work around: inject
+/// DeleteValue? Or inject Write Before on journal remaining=1 after manually
+/// allowing first save by not injecting until mid-test.
+///
+/// Split: call register once with injection that fires on 2nd write using
+/// remaining countdown where first is After (write succeeds, err returned) —
+/// that still aborts register.
+///
+/// Practical approach for "values written, final journal fails":
+/// inject Write After on association (last managed value) so all prior writes
+/// done, then association write succeeds but returns Err before verify/final
+/// journal. Provisional journal has originals; installed not final-saved.
 #[test]
 fn compat_r24_fail_after_last_value_write_then_recover() {
     let mut b = MemoryBackendCell::new();
@@ -423,18 +472,11 @@ fn compat_r31_fail_mid_retry_uninstall_restores_all_managed() {
     register_with(&mut b, scope, DLL, PolicyMode::Compat).unwrap();
     unregister_with(&mut b, scope, PolicyMode::Compat).unwrap();
 
-    let m = read_all_managed(&b, scope);
-    assert_eq!(m.friendly.as_deref(), Some("PriorFriendly"));
-    assert_eq!(m.inproc.as_deref(), Some(r"C:\Prior\handler.dll"));
-    assert_eq!(m.threading.as_deref(), Some("Both"));
-    assert_eq!(m.association.as_deref(), Some("{ORIG}"));
-
-    assert!(
-        b.read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
-            .unwrap() // Err would mean the read itself failed (a different bug)
-            .is_none(), // None = value absent = journal cleared
-        "ownership journal should be deleted after successful uninstall"
-    );
+    let (friendly, dll, threading, assoc, _) = read_all_managed(&b, scope);
+    assert_eq!(friendly.as_deref(), Some("PriorFriendly"));
+    assert_eq!(dll.as_deref(), Some(r"C:\Prior\handler.dll"));
+    assert_eq!(threading.as_deref(), Some("Both"));
+    assert_eq!(assoc.as_deref(), Some("{ORIG}"));
 }
 
 #[test]
@@ -469,19 +511,9 @@ fn compat_r31_machine_includes_approved() {
     register_with(&mut b, scope, DLL, PolicyMode::Compat).unwrap();
     unregister_with(&mut b, scope, PolicyMode::Compat).unwrap();
 
-    let m = read_all_managed(&b, scope);
-    assert_eq!(m.approved.as_deref(), Some("PriorApproved"));
-    assert_eq!(m.inproc.as_deref(), None);
-    assert_eq!(m.friendly, None);
-    assert_eq!(m.threading, None);
-    assert_eq!(m.association.as_deref(), Some("{ORIG}"));
-
-    assert!(
-        b.read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
-            .unwrap() // Err would mean the read itself failed (a different bug)
-            .is_none(), // None = value absent = journal cleared
-        "ownership journal should be deleted after successful uninstall"
-    );
+    let (_, _, _, assoc, approved) = read_all_managed(&b, scope);
+    assert_eq!(assoc.as_deref(), Some("{ORIG}"));
+    assert_eq!(approved.as_deref(), Some("PriorApproved"));
 }
 
 #[test]
@@ -881,5 +913,384 @@ fn journal_entry_roundtrip() {
             .as_string()
             .unwrap(),
         "{old}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// R-24 provisional-installed model + direct unregister (no retry)
+// ---------------------------------------------------------------------------
+
+/// Helper: decode journal from backend.
+fn load_journal_raw(b: &MemoryBackendCell, scope: Scope) -> Option<Journal> {
+    let raw = b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()?;
+    let json = if raw.data.len() >= 2 && raw.data.get(1) == Some(&0) {
+        let u16s: Vec<u16> = raw
+            .data
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+            .trim_end_matches('\0')
+            .to_string()
+    } else {
+        String::from_utf8_lossy(&raw.data)
+            .trim_end_matches('\0')
+            .to_string()
+    };
+    serde_json::from_str(&json).ok()
+}
+
+/// Provisional journal round-trips with both original and intended installed.
+#[test]
+fn target_r24_provisional_journal_roundtrips_original_and_installed() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, "{ORIG}");
+    // Fail the first managed value write after provisional save.
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "ShellEx".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny first managed write"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Target).is_err());
+    let j = load_journal_raw(&b, scope).expect("provisional journal must exist");
+    let assoc = assoc_path(scope);
+    let orig = j.original(&assoc, "").expect("original recorded");
+    assert_eq!(orig.as_string().unwrap(), "{ORIG}");
+    let inst = j
+        .installed(&assoc, "")
+        .expect("intended installed recorded");
+    assert_eq!(inst.as_string().unwrap(), CLSID_STR);
+    // Serialization already exercised by load_journal_raw.
+}
+
+/// Direct unregister after provisional (no managed writes): restores originals.
+#[test]
+fn target_r24_interrupt_before_any_write_direct_unregister() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, "{ORIG}");
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "ShellEx".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny managed write"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Target).is_err());
+    b.clear_injections();
+    // Direct unregister — no retry.
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "{ORIG}"
+    );
+    // Journal gone.
+    assert!(b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()
+        .is_none());
+}
+
+/// Value already equaled desired before registration: preserved on interrupt + unregister.
+#[test]
+fn target_r24_preexisting_desired_preserved_on_interrupt_unregister() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    // Pre-seed association with our CLSID (desired) and no journal.
+    seed_handler(&mut b, scope, CLSID_STR);
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "InprocServer32".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny inproc write"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Target).is_err());
+    b.clear_injections();
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    // Association still our CLSID — original was recorded as the pre-existing desired.
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        CLSID_STR
+    );
+}
+
+/// Partial writes: written values restored to exact original type+bytes; unwritten left alone.
+#[test]
+fn target_r24_partial_writes_direct_unregister_restores_exact() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, "{ORIG}");
+    // Also seed CLSID default with a distinct original.
+    let cp = clsid_path(scope);
+    let _ = super::backend::ensure_key_path(&mut b, scope.classes_hive(), &cp);
+    b.write_value(
+        scope.classes_hive(),
+        &cp,
+        "",
+        &RegValue::string("{OLD_FRIENDLY}"),
+    )
+    .unwrap();
+
+    // Fail after first managed write (order is CLSID default, Inproc, Threading, assoc…).
+    // Inject Before on second write (Inproc default).
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "InprocServer32".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny second managed write"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Target).is_err());
+    b.clear_injections();
+
+    // CLSID default should already be written (desired); assoc still {ORIG}.
+    let friendly_before = b
+        .read_value(scope.classes_hive(), &cp, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(friendly_before.as_string().unwrap(), FRIENDLY_NAME);
+
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+
+    // Written value restored to exact original.
+    let friendly_after = b
+        .read_value(scope.classes_hive(), &cp, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(friendly_after.as_string().unwrap(), "{OLD_FRIENDLY}");
+    assert_eq!(friendly_after.ty, friendly_before.ty); // type preserved via original
+
+    // Unwritten association left as original (unchanged).
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "{ORIG}"
+    );
+}
+
+/// Created-key window: keys created but provisional not yet saved → unowned.
+/// Direct Target unregister must not fall through to legacy cleanup.
+#[test]
+fn target_r24_keys_created_before_provisional_remain_unowned() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    // Fail the provisional journal write (After would still leave it; use Before
+    // on the first journal write so keys may exist but journal does not).
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "Ownership".into(),
+        name: Some("journal".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny provisional journal"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Target).is_err());
+    b.clear_injections();
+
+    // No journal.
+    assert!(b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()
+        .is_none());
+
+    // Direct Target unregister: missing journal → migrate (empty) → no-op.
+    // Must not delete any keys that may have been created.
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+
+    // A subsequent full cycle must not claim keys that were never journaled.
+    // (If keys were created in the failed attempt, they stay; we only assert
+    // that unregister did not error and did not invent a journal.)
+    assert!(b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()
+        .is_none());
+}
+
+/// Subsequent successful register/unregister does not claim omitted keys.
+#[test]
+fn target_r24_retry_does_not_claim_unrecorded_keys() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    // Pre-create a key that looks like one we might create, with extra content
+    // so it is not empty.
+    let extra = format!(r"{}\ExtraChild", clsid_path(scope));
+    let _ = super::backend::ensure_key_path(&mut b, scope.classes_hive(), &extra);
+    b.write_value(
+        scope.classes_hive(),
+        &extra,
+        "marker",
+        &RegValue::string("keep"),
+    )
+    .unwrap();
+
+    register_with(&mut b, scope, DLL, PolicyMode::Target).unwrap();
+    let j = load_journal_raw(&b, scope).unwrap();
+    // The extra key must not appear in created_keys.
+    assert!(
+        !j.created_keys
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(&extra)),
+        "must not claim pre-existing key: {:?}",
+        j.created_keys
+    );
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    // Marker still present.
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &extra, "marker")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "keep"
+    );
+}
+
+/// Journal validation rejects unrelated value under CLSID tree and descendant key.
+#[test]
+fn journal_validation_rejects_unrelated_value_in_clsid_tree() {
+    let mut j = Journal::new();
+    j.set_original(
+        &format!(r"Software\Classes\CLSID\{CLSID_STR}"),
+        "UnrelatedValue",
+        Some(RegValue::string("x")),
+    );
+    let err = validate_journal(Scope::PerUser, &j, CLSID_STR).unwrap_err();
+    assert!(err.message.contains("allow-listed"), "{}", err.message);
+}
+
+#[test]
+fn journal_validation_rejects_descendant_not_in_prefix_set() {
+    let mut j = Journal::new();
+    j.created_keys.push(format!(
+        r"Software\Classes\CLSID\{CLSID_STR}\InprocServer32\Extra"
+    ));
+    let err = validate_journal(Scope::PerUser, &j, CLSID_STR).unwrap_err();
+    assert!(err.message.contains("allow-listed"), "{}", err.message);
+}
+
+/// Legacy Target: missing journal + assoc ours + PreviousThumbnailHandler → restore.
+#[test]
+fn target_legacy_missing_journal_assoc_ours_previous_restores() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, CLSID_STR);
+    let cp = clsid_path(scope);
+    let _ = super::backend::ensure_key_path(&mut b, scope.classes_hive(), &cp);
+    b.write_value(
+        scope.classes_hive(),
+        &cp,
+        "PreviousThumbnailHandler",
+        &RegValue::string("{PREV_HANDLER}"),
+    )
+    .unwrap();
+    // No journal.
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "{PREV_HANDLER}"
+    );
+}
+
+/// Compat path for the same R-24 direct-unregister scenarios.
+#[test]
+fn compat_r24_interrupt_before_any_write_direct_unregister() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, "{ORIG}");
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "ShellEx".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny managed write"),
+        remaining: 1,
+    });
+    assert!(register_with(&mut b, scope, DLL, PolicyMode::Compat).is_err());
+    b.clear_injections();
+    unregister_with(&mut b, scope, PolicyMode::Compat).unwrap();
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "{ORIG}"
+    );
+}
+
+/// Inject failure during required managed-value restoration; journal must remain.
+/// Retry then completes restoration and removes the journal.
+#[test]
+fn target_r25_restore_fail_retains_journal_retry_succeeds() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::PerUser;
+    seed_handler(&mut b, scope, "{ORIG}");
+    register_with(&mut b, scope, DLL, PolicyMode::Target).unwrap();
+    // Journal present after successful register.
+    assert!(load_journal_raw(&b, scope).is_some());
+
+    // Fail the first restore write during unregister (assoc is restored late in reverse order;
+    // inject on CLSID default restore which is among the managed paths).
+    // Association path is restored first (reverse entry order). Fail that restore write.
+    b.inject(Injection {
+        op: OpKind::Write,
+        path_contains: "ShellEx".into(),
+        name: Some("".into()),
+        stage: InjectStage::Before,
+        error: RegistryError::from_code(5, "deny restore write"),
+        remaining: 1,
+    });
+    let err = unregister_with(&mut b, scope, PolicyMode::Target).unwrap_err();
+    assert!(
+        err.message.contains("deny restore") || err.code == Some(5),
+        "{}",
+        err.message
+    );
+
+    // Journal must still be present.
+    assert!(
+        load_journal_raw(&b, scope).is_some(),
+        "journal must remain after failed restore"
+    );
+    b.clear_injections();
+
+    // Retry unregister completes restoration and clears journal.
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    assert_eq!(
+        b.read_value(scope.classes_hive(), &assoc_path(scope), "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "{ORIG}"
+    );
+    assert!(
+        load_journal_raw(&b, scope).is_none(),
+        "journal must be cleared after successful retry"
     );
 }

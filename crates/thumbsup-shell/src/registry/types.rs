@@ -71,7 +71,6 @@ impl RegValue {
     }
 
     /// Present empty value (type preserved, zero data bytes).
-    #[cfg(test)]
     pub fn empty(ty: u32) -> Self {
         Self {
             ty,
@@ -264,13 +263,12 @@ impl fmt::Display for JournalLoad {
 /// Policy mode for the shared engine.
 ///
 /// Production entry points use [`PolicyMode::Compat`] until the follow-up
-/// behavior package enables Target as the production path.
+/// behavior package enables Target as the production path. Target is always
+/// available for compilation so the flip is only a call-site change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyMode {
     /// Matches pre-extraction production behavior for reads and missing/corrupt journals.
     Compat,
     /// Required safe behavior (typed read errors; non-destructive journal handling).
-    /// Available in unit tests only until the production Target flip.
-    #[cfg(test)]
     Target,
 }

@@ -99,14 +99,14 @@ Each R-ID is tagged:
 | R-21 | API distinguishes Ok(None) vs Err (**harness** + Target policy) | Harness Pass; Target policy Ignore | |
 | R-22 | Read error must not become false absent original | Target | Ignore fail |
 | R-23 | Write fail **before** mutation: tree unchanged, Err | Harness + Compat | Pass |
-| R-24 | After successful value writes, fail before journal save: values present, journal absent/old; **retry register** then **unregister** restores pre-register originals | Compat | Pass (state asserts) |
-| R-25 | Uninstall cleanup failure does not clear journal (Target) | Target | Ignore fail |
+| R-24 | After successful value writes, fail before final journal save: provisional journal has originals; **retry register** then **unregister** restores pre-register originals | Compat + Target | Pass (provisional save) |
+| R-25 | Uninstall cleanup failure does not clear journal; retry succeeds | Compat + Target | Pass |
 | R-26 | Intermediate keys recorded | Compat (this package) | Pass |
 | R-27 | Intermediate empty keys cleaned; non-empty survive | Compat | Pass |
 | R-28 | Case-insensitive key/value names | Harness | Pass |
 | R-29 | Required failure returns Err (not Ok) — **not** the same as R-21 | Compat | Pass |
 | R-30 | Machine Approved value only in machine scope | Compat | Pass |
-| R-31 | Inject fail mid-register (after some writes); retry register; uninstall restores **original** pre-first-register state | Compat | Pass |
+| R-31 | Inject fail mid-register (after some writes); retry register; uninstall restores **all** managed originals (CLSID, InprocServer32, ThreadingModel, association, Approved) | Compat | Pass |
 
 **R-21 vs R-29:** R-21 is the three-way read result and policy use of `Err`. R-29 is only that failed required ops return `Err` to the caller (already true for many write failures).
 
@@ -130,7 +130,7 @@ Each R-ID is tagged:
 | save_journal fails | Values written; no new journal | Repair register re-snapshots; uninstall uses journal if later saved |
 | Uninstall value restore fails (Target) | Journal retained | Retry unregister |
 
-Engine order remains: snapshot → write values → verify → save journal. Unregister: conditional restores → delete empty created keys → clear journal only after successful cleanup (**Target**); Compat may still clear more aggressively where today’s code does.
+Engine order: snapshot → **save provisional journal (originals)** → write values → verify → save final journal. Unregister: validate allow-list → conditional restores (errors propagate) → delete empty created keys → clear journal only after successful cleanup (Compat and Target).
 
 ---
 
