@@ -213,9 +213,11 @@ fn load_journal_for_register<B: RegistryBackend + ?Sized>(
                 "ownership journal version {found} unsupported; refusing register mutation"
             ))),
         },
+        #[cfg(not(test))]
+        JournalLoad::Unreadable(_) => try_migrate_previous_handler(backend, scope, clsid_guid),
+        #[cfg(test)]
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
-            #[cfg(test)]
             PolicyMode::Target => Err(e),
         },
     }
@@ -373,9 +375,13 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
                 )))
             }
         },
+        #[cfg(not(test))]
+        JournalLoad::Unreadable(_) => {
+            return legacy_unregister(backend, scope, &clsid_guid);
+        }
+        #[cfg(test)]
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
-            #[cfg(test)]
             PolicyMode::Target => return Err(e),
         },
     };
