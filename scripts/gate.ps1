@@ -32,9 +32,17 @@ Write-Host "=== gate: cargo fmt --all -- --check ==="
 cargo fmt --all -- --check
 Assert-NativeSuccess -Step "cargo fmt"
 
+Write-Host "=== gate: cargo clippy -p thumbsup-shell -- -D warnings ==="
+cargo clippy -p thumbsup-shell -- -D warnings
+Assert-NativeSuccess -Step "cargo clippy"
+
 Write-Host "=== gate: cargo test -p thumbsup-shell --lib ==="
 cargo test -p thumbsup-shell --lib
 Assert-NativeSuccess -Step "cargo test --lib"
+
+Write-Host "=== gate: cuv run scripts/check-comment-ratchet.py ==="
+uv run scripts/check-comment-ratchet.py
+Assert-NativeSuccess -Step "comment ratchet"
 
 Write-Host "=== gate: OK ==="
 exit 0

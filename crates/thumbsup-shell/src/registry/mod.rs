@@ -1,11 +1,6 @@
 //! Ownership-aware registry lifecycle for the ThumbsUp shell extension.
 //!
-//! Implements the policy in `ADRs/registry-ownership.md` via a shared engine
-//! with pluggable backends (`Win32Backend` in production, in-memory in tests).
-//!
-//! Production entry points use [`PolicyMode::Compat`] until the follow-up
-//! behavior package enables [`PolicyMode::Target`]. See
-//! `docs/registry-ownership-harness-PLAN.md` in the APPLY package.
+//! Production entry points use [`PolicyMode::Compat`] until the Target flip.
 
 pub mod backend;
 pub mod engine;
@@ -24,8 +19,6 @@ pub use types::{PolicyMode, Scope};
 
 use types::RegistryError;
 
-/// Register (or repair/update) using the production Win32 backend and
-/// [`PolicyMode::Compat`] (behavior-preserving adapters still active).
 #[cfg(windows)]
 pub fn register(scope: Scope, dll_path: &str) -> std::io::Result<()> {
     let mut backend = win32::Win32Backend;
@@ -33,7 +26,6 @@ pub fn register(scope: Scope, dll_path: &str) -> std::io::Result<()> {
         .map_err(RegistryError::into)
 }
 
-/// Unregister using the production Win32 backend and [`PolicyMode::Compat`].
 #[cfg(windows)]
 pub fn unregister(scope: Scope) -> std::io::Result<()> {
     let mut backend = win32::Win32Backend;

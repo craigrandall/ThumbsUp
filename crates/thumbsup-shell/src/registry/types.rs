@@ -3,19 +3,15 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Registry hive abstraction (not a live `HKEY`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Hive {
     Hkcu,
     Hklm,
 }
 
-/// Where to write the registration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// `HKCU\Software\Classes` — no admin required.
     PerUser,
-    /// `HKLM\Software\Classes` — admin required.
     Machine,
 }
 
@@ -46,14 +42,11 @@ impl Scope {
     }
 }
 
-/// Windows `REG_SZ` type code (stable without linking Win32).
 pub const REG_SZ: u32 = 1;
 
-/// Raw registry value: type + bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegValue {
     pub ty: u32,
-    /// Raw registry data bytes (may be empty for a present zero-length value).
     pub data: Vec<u8>,
 }
 
@@ -70,7 +63,7 @@ impl RegValue {
         Self { ty: REG_SZ, data }
     }
 
-    /// Present empty value (type preserved, zero data bytes).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn empty(ty: u32) -> Self {
         Self {
             ty,
@@ -140,7 +133,6 @@ impl Journal {
         self.entries.last_mut().unwrap()
     }
 
-    /// True if an entry exists for this path/name (original may still be None).
     pub fn has_entry(&self, full_path: &str, name: &str) -> bool {
         self.entries
             .iter()
@@ -187,7 +179,6 @@ impl Default for Journal {
     }
 }
 
-/// Engine/backend error. Prefer direct Win32 status codes when available.
 #[derive(Debug, Clone)]
 pub struct RegistryError {
     pub code: Option<u32>,
@@ -236,7 +227,6 @@ impl From<RegistryError> for std::io::Error {
     }
 }
 
-/// Result of loading the ownership journal (classification).
 #[derive(Debug, Clone)]
 pub enum JournalLoad {
     Missing,
@@ -260,15 +250,9 @@ impl fmt::Display for JournalLoad {
     }
 }
 
-/// Policy mode for the shared engine.
-///
-/// Production entry points use [`PolicyMode::Compat`] until the follow-up
-/// behavior package enables Target as the production path. Target is always
-/// available for compilation so the flip is only a call-site change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyMode {
-    /// Matches pre-extraction production behavior for reads and missing/corrupt journals.
     Compat,
-    /// Required safe behavior (typed read errors; non-destructive journal handling).
+    #[cfg_attr(not(test), allow(dead_code))]
     Target,
 }
