@@ -1,12 +1,10 @@
 //! Ownership policy engine — single implementation for production and tests.
 
 use super::backend::{ensure_key_path, RegistryBackend};
-use super::types::consts::{
-    CLSID_STR, EPUB_EXTENSION, FRIENDLY_NAME, SHELLEX_THUMBNAIL_PROVIDER_KEY,
-};
 use super::types::{
     Hive, Journal, JournalLoad, PolicyMode, RegValue, RegistryError, Scope, JOURNAL_VERSION,
 };
+use crate::clsid::{CLSID_STR, EPUB_EXTENSION, FRIENDLY_NAME, SHELLEX_THUMBNAIL_PROVIDER_KEY};
 
 struct ManagedValue {
     full_path: String,
@@ -143,6 +141,7 @@ fn read_policy<B: RegistryBackend + ?Sized>(
 ) -> Result<Option<RegValue>, RegistryError> {
     match mode {
         PolicyMode::Compat => read_compat(backend, hive, path, name),
+        #[cfg(test)]
         PolicyMode::Target => backend.read_value(hive, path, name),
     }
 }
@@ -196,15 +195,27 @@ fn load_journal_for_register<B: RegistryBackend + ?Sized>(
     match classify_journal(backend, scope) {
         JournalLoad::Valid(j) => Ok(j),
         JournalLoad::Missing => try_migrate_previous_handler(backend, scope, clsid_guid),
-        JournalLoad::Corrupt | JournalLoad::UnsupportedVersion { .. } => match mode {
-            // Compat historically treated these as absent and migrated/continued.
+        JournalLoad::Corrupt => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
+            #[cfg(test)]
             PolicyMode::Target => Err(RegistryError::message(
-                "ownership journal is corrupt or unsupported; refusing register mutation",
+                "ownership journal is corrupt; refusing register mutation",
             )),
+        },
+        #[cfg(not(test))]
+        JournalLoad::UnsupportedVersion { .. } => {
+            try_migrate_previous_handler(backend, scope, clsid_guid)
+        }
+        #[cfg(test)]
+        JournalLoad::UnsupportedVersion { found } => match mode {
+            PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
+            PolicyMode::Target => Err(RegistryError::message(format!(
+                "ownership journal version {found} unsupported; refusing register mutation"
+            ))),
         },
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => try_migrate_previous_handler(backend, scope, clsid_guid),
+            #[cfg(test)]
             PolicyMode::Target => Err(e),
         },
     }
@@ -330,6 +341,7 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
         JournalLoad::Valid(j) => j,
         JournalLoad::Missing => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
+            #[cfg(test)]
             PolicyMode::Target => {
                 // Safe path: evidence-gated migrate then policy, or no-op.
                 let j = try_migrate_previous_handler(backend, scope, &clsid_guid)?;
@@ -339,16 +351,31 @@ pub fn unregister_with<B: RegistryBackend + ?Sized>(
                 j
             }
         },
-        JournalLoad::Corrupt | JournalLoad::UnsupportedVersion { .. } => match mode {
+        JournalLoad::Corrupt => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
+            #[cfg(test)]
             PolicyMode::Target => {
                 return Err(RegistryError::message(
-                    "ownership journal corrupt/unsupported; refusing unregister mutation",
+                    "ownership journal corrupt; refusing unregister mutation",
                 ))
+            }
+        },
+        #[cfg(not(test))]
+        JournalLoad::UnsupportedVersion { .. } => {
+            return legacy_unregister(backend, scope, &clsid_guid);
+        }
+        #[cfg(test)]
+        JournalLoad::UnsupportedVersion { found } => match mode {
+            PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
+            PolicyMode::Target => {
+                return Err(RegistryError::message(format!(
+                    "ownership journal version {found} unsupported; refusing unregister mutation"
+                )))
             }
         },
         JournalLoad::Unreadable(e) => match mode {
             PolicyMode::Compat => return legacy_unregister(backend, scope, &clsid_guid),
+            #[cfg(test)]
             PolicyMode::Target => return Err(e),
         },
     };

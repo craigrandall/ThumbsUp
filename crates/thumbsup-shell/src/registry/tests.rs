@@ -6,8 +6,8 @@
 use super::backend::RegistryBackend;
 use super::engine::{register_with, unregister_with};
 use super::memory::{InjectStage, Injection, MemoryBackendCell, OpKind};
-use super::types::consts::{CLSID_STR, EPUB_EXTENSION, SHELLEX_THUMBNAIL_PROVIDER_KEY};
 use super::types::{Hive, PolicyMode, RegValue, RegistryError, Scope};
+use crate::clsid::{CLSID_STR, EPUB_EXTENSION, SHELLEX_THUMBNAIL_PROVIDER_KEY};
 
 const DLL: &str = r"C:\Program Files\ThumbsUp\thumbsup_shell.dll";
 

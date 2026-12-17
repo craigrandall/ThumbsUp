@@ -189,7 +189,7 @@ impl RegistryError {
         if let Some(c) = self.code {
             std::io::Error::from_raw_os_error(c as i32)
         } else {
-            std::io::Error::new(std::io::ErrorKind::Other, self.message.clone())
+            std::io::Error::other(self.message.clone())
         }
     }
 }
@@ -222,23 +222,30 @@ pub enum JournalLoad {
     Unreadable(RegistryError),
 }
 
+impl fmt::Display for JournalLoad {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            JournalLoad::Missing => write!(f, "missing ownership journal"),
+            JournalLoad::Valid(_) => write!(f, "valid ownership journal"),
+            JournalLoad::Corrupt => write!(f, "corrupt ownership journal"),
+            JournalLoad::UnsupportedVersion { found } => {
+                write!(f, "unsupported ownership journal version {found}")
+            }
+            JournalLoad::Unreadable(e) => write!(f, "unreadable ownership journal: {e}"),
+        }
+    }
+}
+
 /// Policy mode for the shared engine.
 ///
-/// Production entry points **must** use [`PolicyMode::Compat`] until the
-/// follow-up behavior package removes the shim.
+/// Production entry points use [`PolicyMode::Compat`] until the follow-up
+/// behavior package enables Target as the production path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyMode {
     /// Matches pre-extraction production behavior for reads and missing/corrupt journals.
     Compat,
     /// Required safe behavior (typed read errors; non-destructive journal handling).
+    /// Available in unit tests only until the production Target flip.
+    #[cfg(test)]
     Target,
-}
-
-/// Constants used by the engine without depending on `windows::GUID`.
-pub mod consts {
-    pub const FRIENDLY_NAME: &str = "EPUB Thumbnail Provider";
-    pub const EPUB_EXTENSION: &str = ".epub";
-    pub const SHELLEX_THUMBNAIL_PROVIDER_KEY: &str = "{e357fccd-a995-4576-b01f-234630154e96}";
-    /// Must match `CLSID_EPUB_THUMBNAIL_PROVIDER` formatting used in registration.
-    pub const CLSID_STR: &str = "{1C4E5C2A-7E51-4F1C-8B6D-AB12CDEF3456}";
 }
