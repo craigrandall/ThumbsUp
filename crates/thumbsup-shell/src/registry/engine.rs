@@ -106,10 +106,7 @@ fn key_allowed_for_scope(scope: Scope, key: &str, clsid_guid: &str) -> bool {
     }
     // Intermediate prefixes under Software\Classes that lead to our trees.
     let classes_l = classes.to_ascii_lowercase();
-    if path_l == classes_l || path_l == format!(r"{classes_l}\clsid") {
-        return true;
-    }
-    false
+    path_l == classes_l || path_l == format!(r"{classes_l}\clsid")
 }
 
 /// Validate journal managed paths and created keys against the scope allow-list.

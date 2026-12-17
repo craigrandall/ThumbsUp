@@ -71,6 +71,7 @@ impl RegValue {
     }
 
     /// Present empty value (type preserved, zero data bytes).
+    #[cfg(test)]
     pub fn empty(ty: u32) -> Self {
         Self {
             ty,
@@ -147,23 +148,8 @@ impl Journal {
             .any(|e| e.full_path == full_path && e.name == name)
     }
 
-    /// True if an original was already recorded (including explicit None-as-absent
-    /// after `set_original(..., None)` once an entry exists with a decision).
-    pub fn original_decided(&self, full_path: &str, name: &str) -> bool {
-        self.entries
-            .iter()
-            .any(|e| e.full_path == full_path && e.name == name)
-    }
-
     pub fn set_original(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {
         self.entry_mut(full_path, name).original = v;
-    }
-
-    /// Set original only when no entry exists yet (preserves migration / provisional).
-    pub fn set_original_if_absent(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {
-        if !self.has_entry(full_path, name) {
-            self.set_original(full_path, name, v);
-        }
     }
 
     pub fn set_installed(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {

@@ -270,36 +270,6 @@ fn compat_r24_interrupt_before_final_journal_then_recover() {
     let mut b = MemoryBackendCell::new();
     let scope = Scope::PerUser;
     seed_handler(&mut b, scope, "{ORIG}");
-    // Allow the provisional (post-snapshot) journal save; fail the final one.
-    // Injection matches path "Ownership" twice: first save ok (remaining=2→1),
-    // second save fails (remaining=1→0). Use After on first? Better: inject
-    // only on the second journal write by remaining count after skipping one.
-    // Memory backend takes injections in order; remaining decrements per match.
-    // Strategy: fail only when journal already exists (second save) by using
-    // remaining=1 after a no-op first... Actually simplest: inject Before on
-    // journal write with remaining=1, but provisional save is the first write
-    // to journal. So inject remaining=2 and stage After for the second hit —
-    // MemoryBackend only supports remaining countdown, not "skip N".
-    //
-    // Use remaining=2 with Before: first journal write fails → no provisional
-    // either. That reintroduces the old defect.
-    //
-    // Instead: inject After on journal write with remaining=1 placed *after*
-    // provisional by failing the second write via a custom approach:
-    // fail verify path is alternate. For final save specifically, inject
-    // Before on journal with remaining=2 so first provisional succeeds?
-    // take_injection decrements every match. remaining=2, Before:
-    //   1st journal write: remaining 2→1, Before → Err immediately (no write)
-    // So provisional fails too.
-    //
-    // remaining=2, After:
-    //   1st: write then Err (provisional saved, register returns Err)
-    // That's "fail after provisional save" which is enough: values may not
-    // all be written yet if error returns from save_journal after first save...
-    // Looking at engine: save_journal after snapshot, then writes, then final save.
-    // After-stage on 1st journal write: provisional is written, then Err →
-    // register fails before managed writes. Retry + uninstall still restores
-    // because provisional has originals and retry completes install.
     b.inject(Injection {
         op: OpKind::Write,
         path_contains: "Ownership".into(),
@@ -354,23 +324,6 @@ fn target_r24_interrupt_before_final_journal_then_recover() {
     );
 }
 
-/// Fail final journal save after all managed values written (remaining=2 After:
-/// first provisional write+ok path... After with remaining=2:
-/// 1st journal: apply write, return Err → still stops before managed writes.
-///
-/// To fail only the final save, inject on journal Before with remaining that
-/// skips the first. Memory backend doesn't support skip. Work around: inject
-/// DeleteValue? Or inject Write Before on journal remaining=1 after manually
-/// allowing first save by not injecting until mid-test.
-///
-/// Split: call register once with injection that fires on 2nd write using
-/// remaining countdown where first is After (write succeeds, err returned) —
-/// that still aborts register.
-///
-/// Practical approach for "values written, final journal fails":
-/// inject Write After on association (last managed value) so all prior writes
-/// done, then association write succeeds but returns Err before verify/final
-/// journal. Provisional journal has originals; installed not final-saved.
 #[test]
 fn compat_r24_fail_after_last_value_write_then_recover() {
     let mut b = MemoryBackendCell::new();
