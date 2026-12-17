@@ -5,11 +5,12 @@ use super::types::{Hive, RegValue, RegistryError};
 /// Low-level registry operations used by the ownership engine.
 ///
 /// `read_value` must distinguish:
-/// - `Ok(Some(v))` — present
+/// - `Ok(Some(v))` — present (including zero-length data; preserve `ty` + empty `data`)
 /// - `Ok(None)` — key or value absent
 /// - `Err(_)` — open/query failed for a non-absence reason
 ///
 /// Absent **key** and absent **value** are both `Ok(None)` (intentional).
+/// A present value with zero data bytes must **not** be reported as `Ok(None)`.
 pub trait RegistryBackend {
     fn read_value(
         &self,

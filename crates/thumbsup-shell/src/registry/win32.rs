@@ -67,11 +67,16 @@ impl RegistryBackend for Win32Backend {
             }
             return Err(RegistryError::from_code(r.0, "RegQueryValueExW size"));
         }
+        // Zero-length present value: preserve type + empty data (do not
+        // conflate with absence). RegQueryValueExW size query succeeded.
         if size == 0 {
             unsafe {
                 let _ = RegCloseKey(hkey);
             }
-            return Ok(None);
+            return Ok(Some(RegValue {
+                ty: ty.0,
+                data: Vec::new(),
+            }));
         }
 
         let mut buf = vec![0u8; size as usize];

@@ -53,7 +53,7 @@ pub const REG_SZ: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegValue {
     pub ty: u32,
-    /// Raw registry data bytes.
+    /// Raw registry data bytes (may be empty for a present zero-length value).
     pub data: Vec<u8>,
 }
 
@@ -70,9 +70,20 @@ impl RegValue {
         Self { ty: REG_SZ, data }
     }
 
+    /// Present empty value (type preserved, zero data bytes).
+    pub fn empty(ty: u32) -> Self {
+        Self {
+            ty,
+            data: Vec::new(),
+        }
+    }
+
     pub fn as_string(&self) -> Option<String> {
         if self.ty != REG_SZ {
             return None;
+        }
+        if self.data.is_empty() {
+            return Some(String::new());
         }
         let u16s: Vec<u16> = self
             .data
@@ -129,8 +140,30 @@ impl Journal {
         self.entries.last_mut().unwrap()
     }
 
+    /// True if an entry exists for this path/name (original may still be None).
+    pub fn has_entry(&self, full_path: &str, name: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.full_path == full_path && e.name == name)
+    }
+
+    /// True if an original was already recorded (including explicit None-as-absent
+    /// after `set_original(..., None)` once an entry exists with a decision).
+    pub fn original_decided(&self, full_path: &str, name: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.full_path == full_path && e.name == name)
+    }
+
     pub fn set_original(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {
         self.entry_mut(full_path, name).original = v;
+    }
+
+    /// Set original only when no entry exists yet (preserves migration / provisional).
+    pub fn set_original_if_absent(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {
+        if !self.has_entry(full_path, name) {
+            self.set_original(full_path, name, v);
+        }
     }
 
     pub fn set_installed(&mut self, full_path: &str, name: &str, v: Option<RegValue>) {
@@ -160,6 +193,12 @@ impl Journal {
             .iter()
             .map(|e| (e.full_path.clone(), e.name.clone()))
             .collect()
+    }
+}
+
+impl Default for Journal {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
