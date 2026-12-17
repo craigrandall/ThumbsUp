@@ -19,12 +19,18 @@
 #![allow(non_snake_case)]
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+#[cfg(windows)]
 mod bitmap;
 mod clsid;
+#[cfg(windows)]
 mod com;
+#[cfg(windows)]
 mod config;
+#[cfg(windows)]
 mod logging;
+#[cfg(any(windows, test))]
 mod registry;
+#[cfg(windows)]
 mod stream;
 
 use std::ffi::c_void;
