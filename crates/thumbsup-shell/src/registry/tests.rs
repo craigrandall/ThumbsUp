@@ -35,46 +35,44 @@ fn seed_handler(b: &mut MemoryBackendCell, scope: Scope, clsid: &str) {
         .unwrap();
 }
 
-/// Assert every managed value matches `pred` after a full register cycle expectation.
-fn read_all_managed(
-    b: &MemoryBackendCell,
-    scope: Scope,
-) -> (
-    Option<String>, // CLSID default (friendly)
-    Option<String>, // InprocServer32 default (dll)
-    Option<String>, // ThreadingModel
-    Option<String>, // association
-    Option<String>, // machine Approved (if Machine)
-) {
+/// Live values after a register/uninstall cycle, read back from the backend.
+struct ManagedValues {
+    /// CLSID default value (friendly name)
+    friendly: Option<String>,
+    /// InprocServer32 default value (DLL path)
+    inproc: Option<String>,
+    /// ThreadingModel
+    threading: Option<String>,
+    /// Association default value
+    association: Option<String>,
+    /// HKLM Approved value (only populated under Scope::Machine)
+    approved: Option<String>,
+}
+
+fn read_all_managed(b: &MemoryBackendCell, scope: Scope) -> ManagedValues {
     let ch = scope.classes_hive();
-    let friendly = b
-        .read_value(ch, &clsid_path(scope), "")
-        .unwrap()
-        .and_then(|v| v.as_string());
-    let dll = b
-        .read_value(ch, &inproc_path(scope), "")
-        .unwrap()
-        .and_then(|v| v.as_string());
-    let threading = b
-        .read_value(ch, &inproc_path(scope), "ThreadingModel")
-        .unwrap()
-        .and_then(|v| v.as_string());
-    let assoc = b
-        .read_value(ch, &assoc_path(scope), "")
-        .unwrap()
-        .and_then(|v| v.as_string());
-    let approved = if scope == Scope::Machine {
-        b.read_value(
-            Hive::Hklm,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
-            CLSID_STR,
-        )
-        .unwrap()
-        .and_then(|v| v.as_string())
-    } else {
-        None
+    let read = |path: &str, name: &str| -> Option<String> {
+        b.read_value(ch, path, name)
+            .unwrap()
+            .and_then(|v| v.as_string())
     };
-    (friendly, dll, threading, assoc, approved)
+    ManagedValues {
+        friendly: read(&clsid_path(scope), ""),
+        inproc: read(&inproc_path(scope), ""),
+        threading: read(&inproc_path(scope), "ThreadingModel"),
+        association: read(&assoc_path(scope), ""),
+        approved: if scope == Scope::Machine {
+            b.read_value(
+                Hive::Hklm,
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+                CLSID_STR,
+            )
+            .unwrap()
+            .and_then(|v| v.as_string())
+        } else {
+            None
+        },
+    }
 }
 
 #[test]
@@ -425,11 +423,18 @@ fn compat_r31_fail_mid_retry_uninstall_restores_all_managed() {
     register_with(&mut b, scope, DLL, PolicyMode::Compat).unwrap();
     unregister_with(&mut b, scope, PolicyMode::Compat).unwrap();
 
-    let (friendly, dll, threading, assoc, _) = read_all_managed(&b, scope);
-    assert_eq!(friendly.as_deref(), Some("PriorFriendly"));
-    assert_eq!(dll.as_deref(), Some(r"C:\Prior\handler.dll"));
-    assert_eq!(threading.as_deref(), Some("Both"));
-    assert_eq!(assoc.as_deref(), Some("{ORIG}"));
+    let m = read_all_managed(&b, scope);
+    assert_eq!(m.friendly.as_deref(), Some("PriorFriendly"));
+    assert_eq!(m.inproc.as_deref(), Some(r"C:\Prior\handler.dll"));
+    assert_eq!(m.threading.as_deref(), Some("Both"));
+    assert_eq!(m.association.as_deref(), Some("{ORIG}"));
+
+    assert!(
+        b.read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+            .unwrap() // Err would mean the read itself failed (a different bug)
+            .is_none(), // None = value absent = journal cleared
+        "ownership journal should be deleted after successful uninstall"
+    );
 }
 
 #[test]
@@ -464,9 +469,19 @@ fn compat_r31_machine_includes_approved() {
     register_with(&mut b, scope, DLL, PolicyMode::Compat).unwrap();
     unregister_with(&mut b, scope, PolicyMode::Compat).unwrap();
 
-    let (_, _, _, assoc, approved) = read_all_managed(&b, scope);
-    assert_eq!(assoc.as_deref(), Some("{ORIG}"));
-    assert_eq!(approved.as_deref(), Some("PriorApproved"));
+    let m = read_all_managed(&b, scope);
+    assert_eq!(m.approved.as_deref(), Some("PriorApproved"));
+    assert_eq!(m.inproc.as_deref(), None);
+    assert_eq!(m.friendly, None);
+    assert_eq!(m.threading, None);
+    assert_eq!(m.association.as_deref(), Some("{ORIG}"));
+
+    assert!(
+        b.read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+            .unwrap() // Err would mean the read itself failed (a different bug)
+            .is_none(), // None = value absent = journal cleared
+        "ownership journal should be deleted after successful uninstall"
+    );
 }
 
 #[test]

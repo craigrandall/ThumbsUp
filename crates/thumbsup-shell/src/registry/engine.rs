@@ -99,8 +99,11 @@ fn key_allowed_for_scope(scope: Scope, key: &str, clsid_guid: &str) -> bool {
         return true;
     }
     if scope == Scope::Machine {
-        let approved = r"software\microsoft\windows\currentversion\shell extensions\approved";
-        if path_l == approved {
+        const APPROVED: &str =
+            "software\\microsoft\\windows\\currentversion\\shell extensions\\approved";
+        // The leaf itself, or any intermediate key created on the way to it
+        // (e.g. SOFTWARE, SOFTWARE\Microsoft) — ensure_key_path records those.
+        if path_l == APPROVED || APPROVED.starts_with(&(path_l.clone() + "\\")) {
             return true;
         }
     }
