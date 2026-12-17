@@ -202,7 +202,7 @@ fn harness_r28_case_insensitive() {
 
 #[test]
 fn harness_r21_api_distinguishes_absence_and_error() {
-    let mut b = MemoryBackendCell::new();
+    let b = MemoryBackendCell::new();
     let hive = Hive::Hkcu;
     assert!(b.read_value(hive, r"No\Such\Key", "").unwrap().is_none());
     b.inject(Injection {

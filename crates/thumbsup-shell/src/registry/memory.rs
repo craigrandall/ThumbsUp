@@ -16,7 +16,6 @@ pub enum OpKind {
     EnsureKey,
     DeleteValue,
     DeleteKey,
-    KeyIsEmpty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,16 +309,6 @@ impl MemoryBackendCell {
         Self {
             inner: std::cell::RefCell::new(MemoryBackend::new()),
         }
-    }
-
-    pub fn with(backend: MemoryBackend) -> Self {
-        Self {
-            inner: std::cell::RefCell::new(backend),
-        }
-    }
-
-    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, MemoryBackend> {
-        self.inner.borrow_mut()
     }
 
     pub fn inject(&self, inj: Injection) {
