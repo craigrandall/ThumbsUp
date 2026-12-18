@@ -1297,3 +1297,247 @@ fn journal_validation_rejects_duplicate_created_keys_case_insensitive() {
         err.message
     );
 }
+
+/// Machine pre-journal: association ours + Previous + prior Approved + live COM values.
+/// Target register must create a full journal; uninstall restores previous association
+/// and prior Approved value.
+#[test]
+fn target_machine_legacy_migrate_register_uninstall_restores_previous() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::Machine;
+    let ch = scope.classes_hive();
+
+    // Live pre-journal machine registration (no ownership journal).
+    seed_handler(&mut b, scope, CLSID_STR);
+    let clsid = clsid_path(scope);
+    let inproc = inproc_path(scope);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &clsid);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
+    b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
+        .unwrap();
+    b.write_value(
+        ch,
+        &clsid,
+        "PreviousThumbnailHandler",
+        &RegValue::string("{LEGACY-PREV}"),
+    )
+    .unwrap();
+    b.write_value(
+        ch,
+        &inproc,
+        "",
+        &RegValue::string(r"C:\Old\thumbsup_shell.dll"),
+    )
+    .unwrap();
+    b.write_value(
+        ch,
+        &inproc,
+        "ThreadingModel",
+        &RegValue::string("Apartment"),
+    )
+    .unwrap();
+    let _ = super::backend::ensure_key_path(
+        &mut b,
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+    );
+    b.write_value(
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+        CLSID_STR,
+        &RegValue::string("PriorApproved"),
+    )
+    .unwrap();
+
+    assert!(
+        b.read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+            .unwrap()
+            .is_none(),
+        "precondition: no ownership journal"
+    );
+
+    register_with(&mut b, scope, DLL, PolicyMode::Target).unwrap();
+
+    let j = load_journal_raw(&b, scope).expect("register must create ownership journal");
+    assert!(
+        j.original(&assoc_path(scope), "").is_some(),
+        "journal must record association original from PreviousThumbnailHandler"
+    );
+    assert_eq!(
+        j.original(&assoc_path(scope), "")
+            .and_then(|v| v.as_string())
+            .as_deref(),
+        Some("{LEGACY-PREV}")
+    );
+    assert!(
+        j.installed(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+            CLSID_STR
+        )
+        .is_some(),
+        "journal must include machine Approved installed value"
+    );
+    assert!(
+        j.original(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+            CLSID_STR
+        )
+        .is_some(),
+        "journal must record prior Approved as original"
+    );
+
+    let (_, dll, threading, assoc, approved) = read_all_managed(&b, scope);
+    assert_eq!(assoc.as_deref(), Some(CLSID_STR));
+    assert_eq!(dll.as_deref(), Some(DLL));
+    assert_eq!(threading.as_deref(), Some("Apartment"));
+    assert_eq!(approved.as_deref(), Some(FRIENDLY_NAME));
+
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+
+    let (_, _, _, assoc_after, approved_after) = read_all_managed(&b, scope);
+    assert_eq!(
+        assoc_after.as_deref(),
+        Some("{LEGACY-PREV}"),
+        "uninstall must restore previous association"
+    );
+    assert_eq!(
+        approved_after.as_deref(),
+        Some("PriorApproved"),
+        "uninstall must restore prior Approved value"
+    );
+    assert!(
+        load_journal_raw(&b, scope).is_none(),
+        "journal must be cleared after successful uninstall"
+    );
+}
+
+/// Machine pre-journal: association is ours but PreviousThumbnailHandler is absent.
+/// Target uninstall without a prior repair must not invent ownership — association stays.
+#[test]
+fn target_machine_prejournal_no_previous_unregister_leaves_association() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::Machine;
+    let ch = scope.classes_hive();
+
+    seed_handler(&mut b, scope, CLSID_STR);
+    let clsid = clsid_path(scope);
+    let inproc = inproc_path(scope);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &clsid);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
+    b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
+        .unwrap();
+    b.write_value(ch, &inproc, "", &RegValue::string(DLL))
+        .unwrap();
+    b.write_value(
+        ch,
+        &inproc,
+        "ThreadingModel",
+        &RegValue::string("Apartment"),
+    )
+    .unwrap();
+    let _ = super::backend::ensure_key_path(
+        &mut b,
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+    );
+    b.write_value(
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+        CLSID_STR,
+        &RegValue::string(FRIENDLY_NAME),
+    )
+    .unwrap();
+
+    assert!(b
+        .read_value(ch, &clsid, "PreviousThumbnailHandler")
+        .unwrap()
+        .is_none());
+    assert!(b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()
+        .is_none());
+
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+
+    let (_, dll, _, assoc, approved) = read_all_managed(&b, scope);
+    assert_eq!(
+        assoc.as_deref(),
+        Some(CLSID_STR),
+        "without Previous or journal, Target must not remove our association"
+    );
+    assert_eq!(dll.as_deref(), Some(DLL));
+    assert_eq!(approved.as_deref(), Some(FRIENDLY_NAME));
+    assert!(
+        load_journal_raw(&b, scope).is_none(),
+        "unregister must not create a journal"
+    );
+}
+
+/// Machine pre-journal without Previous: completed Target register creates a full journal
+/// (including Approved). Subsequent uninstall uses that journal (no legacy cleanup).
+#[test]
+fn target_machine_prejournal_no_previous_register_creates_journal() {
+    let mut b = MemoryBackendCell::new();
+    let scope = Scope::Machine;
+    let ch = scope.classes_hive();
+
+    seed_handler(&mut b, scope, CLSID_STR);
+    let clsid = clsid_path(scope);
+    let inproc = inproc_path(scope);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &clsid);
+    let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
+    b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
+        .unwrap();
+    b.write_value(
+        ch,
+        &inproc,
+        "",
+        &RegValue::string(r"C:\Old\thumbsup_shell.dll"),
+    )
+    .unwrap();
+    b.write_value(
+        ch,
+        &inproc,
+        "ThreadingModel",
+        &RegValue::string("Apartment"),
+    )
+    .unwrap();
+    let _ = super::backend::ensure_key_path(
+        &mut b,
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+    );
+    b.write_value(
+        Hive::Hklm,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+        CLSID_STR,
+        &RegValue::string(FRIENDLY_NAME),
+    )
+    .unwrap();
+
+    register_with(&mut b, scope, DLL, PolicyMode::Target).unwrap();
+    let j = load_journal_raw(&b, scope).expect("register must persist a journal");
+    assert!(
+        !j.entries.is_empty(),
+        "journal must contain managed entries"
+    );
+    assert!(
+        j.installed(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved",
+            CLSID_STR
+        )
+        .is_some(),
+        "Approved must be in the journal after machine register"
+    );
+
+    // Association original was already ours at repair time — uninstall restores that
+    // (still our CLSID), which is the established Target behavior without Previous.
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    let (_, _, _, assoc, _) = read_all_managed(&b, scope);
+    assert_eq!(
+        assoc.as_deref(),
+        Some(CLSID_STR),
+        "without Previous, journal original for association was ours; restore leaves ours"
+    );
+    assert!(load_journal_raw(&b, scope).is_none());
+}
