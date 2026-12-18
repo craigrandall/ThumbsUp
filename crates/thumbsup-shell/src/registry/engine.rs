@@ -95,7 +95,7 @@ fn key_prefix_allowed(prefixes: &[String], key: &str) -> bool {
     prefixes.iter().any(|p| p.eq_ignore_ascii_case(key))
 }
 
-/// Exact `(path, name)` pairs and intermediate key prefixes from `managed_values` only.
+/// Allow-list from `managed_values`; rejects case-insensitive duplicate entries/created_keys.
 pub fn validate_journal(
     scope: Scope,
     journal: &Journal,
@@ -120,6 +120,43 @@ pub fn validate_journal(
             )));
         }
     }
+
+    {
+        let mut seen: Vec<(&str, &str, usize)> = Vec::new();
+        for (i, e) in journal.entries.iter().enumerate() {
+            if let Some((_, _, prev_i)) = seen.iter().find(|(p, n, _)| {
+                p.eq_ignore_ascii_case(&e.full_path) && n.eq_ignore_ascii_case(&e.name)
+            }) {
+                let prev = &journal.entries[*prev_i];
+                let contradictory = prev.original != e.original
+                    || prev.installed != e.installed
+                    || prev.we_created_value != e.we_created_value;
+                return Err(RegistryError::message(format!(
+                    "ownership journal duplicate entry (case-insensitive) for {}\\{}{}",
+                    e.full_path,
+                    e.name,
+                    if contradictory {
+                        " with contradictory fields"
+                    } else {
+                        ""
+                    }
+                )));
+            }
+            seen.push((&e.full_path, &e.name, i));
+        }
+    }
+    {
+        let mut seen_keys: Vec<&str> = Vec::new();
+        for k in &journal.created_keys {
+            if seen_keys.iter().any(|p| p.eq_ignore_ascii_case(k)) {
+                return Err(RegistryError::message(format!(
+                    "ownership journal duplicate created_key (case-insensitive): {k}"
+                )));
+            }
+            seen_keys.push(k);
+        }
+    }
+
     Ok(())
 }
 

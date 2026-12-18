@@ -67,8 +67,7 @@ impl RegistryBackend for Win32Backend {
             }
             return Err(RegistryError::from_code(r.0, "RegQueryValueExW size"));
         }
-        // Zero-length present value: preserve type + empty data (do not
-        // conflate with absence). RegQueryValueExW size query succeeded.
+        // Present zero-length: keep type + empty data (not absence).
         if size == 0 {
             unsafe {
                 let _ = RegCloseKey(hkey);
@@ -250,5 +249,72 @@ impl RegistryBackend for Win32Backend {
             return Err(RegistryError::from_code(r.0, "RegQueryInfoKeyW"));
         }
         Ok(value_count == 0 && subkey_count == 0)
+    }
+}
+
+#[cfg(test)]
+mod win32_tests {
+    use super::*;
+    use crate::registry::backend::RegistryBackend;
+    use crate::registry::types::{Hive, REG_SZ};
+
+    /// Zero-length present value must round-trip as Some(empty data), not None.
+    #[test]
+    fn win32_zero_length_value_roundtrip() {
+        let mut backend = Win32Backend;
+        let path = format!(
+            r"Software\ThumbsUp\Test\ZeroLen\{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let name = "EmptyPresent";
+
+        struct Cleanup<'a> {
+            backend: &'a mut Win32Backend,
+            path: String,
+            name: &'static str,
+        }
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                let _ = self.backend.delete_value(Hive::Hkcu, &self.path, self.name);
+                let _ = self.backend.delete_key(Hive::Hkcu, &self.path);
+            }
+        }
+        let guard = Cleanup {
+            backend: &mut backend,
+            path: path.clone(),
+            name,
+        };
+
+        let _ = guard.backend.delete_value(Hive::Hkcu, &path, name);
+        let _ = guard.backend.delete_key(Hive::Hkcu, &path);
+
+        guard
+            .backend
+            .write_value(
+                Hive::Hkcu,
+                &path,
+                name,
+                &RegValue {
+                    ty: REG_SZ,
+                    data: Vec::new(),
+                },
+            )
+            .expect("write zero-length REG_SZ");
+
+        let got = guard
+            .backend
+            .read_value(Hive::Hkcu, &path, name)
+            .expect("read")
+            .expect("zero-length present value must not be None");
+        assert_eq!(got.ty, REG_SZ);
+        assert!(
+            got.data.is_empty(),
+            "data must be empty, got {} bytes",
+            got.data.len()
+        );
     }
 }

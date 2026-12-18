@@ -3,7 +3,7 @@
 use super::backend::RegistryBackend;
 use super::engine::{register_with, unregister_with, validate_journal};
 use super::memory::{InjectStage, Injection, MemoryBackendCell, OpKind};
-use super::types::{Hive, Journal, PolicyMode, RegValue, RegistryError, Scope};
+use super::types::{Hive, Journal, JournalEntry, PolicyMode, RegValue, RegistryError, Scope};
 use crate::clsid::{CLSID_STR, EPUB_EXTENSION, FRIENDLY_NAME, SHELLEX_THUMBNAIL_PROVIDER_KEY};
 
 const DLL: &str = r"C:\Program Files\ThumbsUp\thumbsup_shell.dll";
@@ -975,6 +975,10 @@ fn target_r24_partial_writes_direct_unregister_restores_exact() {
 fn target_r24_keys_created_before_provisional_remain_unowned() {
     let mut b = MemoryBackendCell::new();
     let scope = Scope::PerUser;
+    let ch = scope.classes_hive();
+    let cp = clsid_path(scope);
+    let ip = inproc_path(scope);
+
     b.inject(Injection {
         op: OpKind::Write,
         path_contains: "Ownership".into(),
@@ -991,12 +995,101 @@ fn target_r24_keys_created_before_provisional_remain_unowned() {
         .unwrap()
         .is_none());
 
-    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    // key_is_empty conflates missing with empty; ensure_key is false iff leaf exists.
+    assert!(
+        !b.ensure_key(ch, &cp).unwrap(),
+        "CLSID key should already exist after failed provisional"
+    );
+    assert!(
+        !b.ensure_key(ch, &ip).unwrap(),
+        "InprocServer32 key should already exist after failed provisional"
+    );
 
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    assert!(
+        !b.ensure_key(ch, &cp).unwrap(),
+        "unowned CLSID key must survive Target unregister"
+    );
+    assert!(
+        !b.ensure_key(ch, &ip).unwrap(),
+        "unowned InprocServer32 key must survive Target unregister"
+    );
     assert!(b
         .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
         .unwrap()
         .is_none());
+
+    b.write_value(ch, &cp, "", &RegValue::string("PreExistingFriendly"))
+        .unwrap();
+    b.write_value(
+        ch,
+        &ip,
+        "",
+        &RegValue::string(r"C:\PreExisting\handler.dll"),
+    )
+    .unwrap();
+    b.write_value(ch, &ip, "ThreadingModel", &RegValue::string("Both"))
+        .unwrap();
+
+    register_with(&mut b, scope, DLL, PolicyMode::Target).unwrap();
+    let j = load_journal_raw(&b, scope).expect("journal after successful register");
+
+    for (path, name) in [
+        (cp.as_str(), ""),
+        (ip.as_str(), ""),
+        (ip.as_str(), "ThreadingModel"),
+    ] {
+        let entry = j
+            .entries
+            .iter()
+            .find(|e| e.full_path.eq_ignore_ascii_case(path) && e.name.eq_ignore_ascii_case(name))
+            .unwrap_or_else(|| panic!("missing journal entry for {path}\\{name}"));
+        assert!(
+            entry.original.is_some(),
+            "pre-existing {path}\\{name} must be recorded as original"
+        );
+        assert!(
+            !entry.we_created_value,
+            "pre-existing {path}\\{name} must not set we_created_value"
+        );
+    }
+    assert!(
+        !j.created_keys
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(&cp) || k.eq_ignore_ascii_case(&ip)),
+        "pre-existing keys must not appear in created_keys: {:?}",
+        j.created_keys
+    );
+
+    unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
+    assert!(b
+        .read_value(scope.ownership_hive(), scope.ownership_path(), "journal")
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        b.read_value(ch, &cp, "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "PreExistingFriendly"
+    );
+    assert_eq!(
+        b.read_value(ch, &ip, "")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        r"C:\PreExisting\handler.dll"
+    );
+    assert_eq!(
+        b.read_value(ch, &ip, "ThreadingModel")
+            .unwrap()
+            .unwrap()
+            .as_string()
+            .unwrap(),
+        "Both"
+    );
 }
 
 #[test]
@@ -1148,5 +1241,59 @@ fn target_r25_restore_fail_retains_journal_retry_succeeds() {
     assert!(
         load_journal_raw(&b, scope).is_none(),
         "journal must be cleared after successful retry"
+    );
+}
+
+#[test]
+fn journal_validation_rejects_duplicate_entries_case_insensitive() {
+    let mut j = Journal::new();
+    let path = format!(r"Software\Classes\CLSID\{CLSID_STR}");
+    j.set_original(&path, "", Some(RegValue::string("a")));
+    j.entries.push(JournalEntry {
+        full_path: path.to_ascii_lowercase(),
+        name: String::new(),
+        original: Some(RegValue::string("a")),
+        installed: None,
+        we_created_value: false,
+    });
+    let err = validate_journal(Scope::PerUser, &j, CLSID_STR).unwrap_err();
+    assert!(
+        err.message.contains("duplicate"),
+        "unexpected: {}",
+        err.message
+    );
+}
+
+#[test]
+fn journal_validation_rejects_contradictory_duplicate_entries() {
+    let mut j = Journal::new();
+    let path = format!(r"Software\Classes\CLSID\{CLSID_STR}");
+    j.set_original(&path, "", Some(RegValue::string("a")));
+    j.entries.push(JournalEntry {
+        full_path: path.to_ascii_uppercase(),
+        name: String::new(),
+        original: Some(RegValue::string("b")),
+        installed: None,
+        we_created_value: false,
+    });
+    let err = validate_journal(Scope::PerUser, &j, CLSID_STR).unwrap_err();
+    assert!(
+        err.message.contains("duplicate") && err.message.contains("contradictory"),
+        "unexpected: {}",
+        err.message
+    );
+}
+
+#[test]
+fn journal_validation_rejects_duplicate_created_keys_case_insensitive() {
+    let mut j = Journal::new();
+    let k = format!(r"Software\Classes\CLSID\{CLSID_STR}");
+    j.created_keys.push(k.clone());
+    j.created_keys.push(k.to_ascii_lowercase());
+    let err = validate_journal(Scope::PerUser, &j, CLSID_STR).unwrap_err();
+    assert!(
+        err.message.contains("duplicate") && err.message.contains("created_key"),
+        "unexpected: {}",
+        err.message
     );
 }
