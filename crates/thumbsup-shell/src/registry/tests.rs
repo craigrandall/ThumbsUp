@@ -1298,16 +1298,12 @@ fn journal_validation_rejects_duplicate_created_keys_case_insensitive() {
     );
 }
 
-/// Machine pre-journal: association ours + Previous + prior Approved + live COM values.
-/// Target register must create a full journal; uninstall restores previous association
-/// and prior Approved value.
 #[test]
 fn target_machine_legacy_migrate_register_uninstall_restores_previous() {
     let mut b = MemoryBackendCell::new();
     let scope = Scope::Machine;
     let ch = scope.classes_hive();
 
-    // Live pre-journal machine registration (no ownership journal).
     seed_handler(&mut b, scope, CLSID_STR);
     let clsid = clsid_path(scope);
     let inproc = inproc_path(scope);
@@ -1315,27 +1311,12 @@ fn target_machine_legacy_migrate_register_uninstall_restores_previous() {
     let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
     b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
         .unwrap();
-    b.write_value(
-        ch,
-        &clsid,
-        "PreviousThumbnailHandler",
-        &RegValue::string("{LEGACY-PREV}"),
-    )
-    .unwrap();
-    b.write_value(
-        ch,
-        &inproc,
-        "",
-        &RegValue::string(r"C:\Old\thumbsup_shell.dll"),
-    )
-    .unwrap();
-    b.write_value(
-        ch,
-        &inproc,
-        "ThreadingModel",
-        &RegValue::string("Apartment"),
-    )
-    .unwrap();
+    b.write_value(ch, &clsid, "PreviousThumbnailHandler", &RegValue::string("{LEGACY-PREV}"))
+        .unwrap();
+    b.write_value(ch, &inproc, "", &RegValue::string(r"C:\Old\thumbsup_shell.dll"))
+        .unwrap();
+    b.write_value(ch, &inproc, "ThreadingModel", &RegValue::string("Apartment"))
+        .unwrap();
     let _ = super::backend::ensure_key_path(
         &mut b,
         Hive::Hklm,
@@ -1411,8 +1392,6 @@ fn target_machine_legacy_migrate_register_uninstall_restores_previous() {
     );
 }
 
-/// Machine pre-journal: association is ours but PreviousThumbnailHandler is absent.
-/// Target uninstall without a prior repair must not invent ownership — association stays.
 #[test]
 fn target_machine_prejournal_no_previous_unregister_leaves_association() {
     let mut b = MemoryBackendCell::new();
@@ -1426,15 +1405,9 @@ fn target_machine_prejournal_no_previous_unregister_leaves_association() {
     let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
     b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
         .unwrap();
-    b.write_value(ch, &inproc, "", &RegValue::string(DLL))
+    b.write_value(ch, &inproc, "", &RegValue::string(DLL)).unwrap();
+    b.write_value(ch, &inproc, "ThreadingModel", &RegValue::string("Apartment"))
         .unwrap();
-    b.write_value(
-        ch,
-        &inproc,
-        "ThreadingModel",
-        &RegValue::string("Apartment"),
-    )
-    .unwrap();
     let _ = super::backend::ensure_key_path(
         &mut b,
         Hive::Hklm,
@@ -1473,8 +1446,6 @@ fn target_machine_prejournal_no_previous_unregister_leaves_association() {
     );
 }
 
-/// Machine pre-journal without Previous: completed Target register creates a full journal
-/// (including Approved). Subsequent uninstall uses that journal (no legacy cleanup).
 #[test]
 fn target_machine_prejournal_no_previous_register_creates_journal() {
     let mut b = MemoryBackendCell::new();
@@ -1488,20 +1459,10 @@ fn target_machine_prejournal_no_previous_register_creates_journal() {
     let _ = super::backend::ensure_key_path(&mut b, ch, &inproc);
     b.write_value(ch, &clsid, "", &RegValue::string(FRIENDLY_NAME))
         .unwrap();
-    b.write_value(
-        ch,
-        &inproc,
-        "",
-        &RegValue::string(r"C:\Old\thumbsup_shell.dll"),
-    )
-    .unwrap();
-    b.write_value(
-        ch,
-        &inproc,
-        "ThreadingModel",
-        &RegValue::string("Apartment"),
-    )
-    .unwrap();
+    b.write_value(ch, &inproc, "", &RegValue::string(r"C:\Old\thumbsup_shell.dll"))
+        .unwrap();
+    b.write_value(ch, &inproc, "ThreadingModel", &RegValue::string("Apartment"))
+        .unwrap();
     let _ = super::backend::ensure_key_path(
         &mut b,
         Hive::Hklm,
@@ -1530,8 +1491,6 @@ fn target_machine_prejournal_no_previous_register_creates_journal() {
         "Approved must be in the journal after machine register"
     );
 
-    // Association original was already ours at repair time — uninstall restores that
-    // (still our CLSID), which is the established Target behavior without Previous.
     unregister_with(&mut b, scope, PolicyMode::Target).unwrap();
     let (_, _, _, assoc, _) = read_all_managed(&b, scope);
     assert_eq!(
