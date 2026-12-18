@@ -14,6 +14,10 @@ restoration policy.
 Amended 2026-12-12 — Confirmation updated: implementation shipped in v0.1.3;
 full scenario verification matrix remains tracked under `docs/verification/`.
 
+Amended 2026-12-18 — Confirmation updated with HKCU matrix evidence recorded
+against commit `3520bc6` (seven scenarios PASS); production entry points remain
+`PolicyMode::Compat`.
+
 ## Context and Problem Statement
 
 ThumbsUp registers a Windows shell thumbnail provider for `.epub` files.
@@ -152,27 +156,59 @@ entry point. It must not rely on an unsupported `regsvr32 /i:user` path.
 
 ### Confirmation
 
-**Implementation:** present as of v0.1.3 in `crates/thumbsup-shell/src/registry.rs` (ownership journal under `…\ThumbsUp\Ownership\v1`, per-user and machine scopes, conditional restore/delete, full paths). MSI no longer authors COM / `.epub` / Approved values declaratively; deferred `regsvr32` custom actions call `DllRegisterServer` / `DllUnregisterServer` (see CHANGELOG v0.1.3 and `installer/Product.wxs`).
+**Implementation:** present as of v0.1.3 in `crates/thumbsup-shell/src/registry/`
+(ownership journal under `…\ThumbsUp\Ownership\v1`, per-user and machine
+scopes, conditional restore/delete, full paths). Production entry points in
+`registry/mod.rs` still call `PolicyMode::Compat`. MSI no longer authors COM /
+`.epub` / Approved values declaratively; deferred `regsvr32` custom actions
+call `DllRegisterServer` / `DllUnregisterServer` (see CHANGELOG v0.1.3 and
+`installer/Product.wxs`). Component GUID and DLL file key path are stable.
 
-**Automated / in-tree evidence today:**
-- Registration engine and journal logic are in source and exercised by the Windows build path. A full matrix of install/repair/uninstall scenarios is **not** claimed as automated CI coverage.
+**Demonstrated (HKCU, real registry, commit `3520bc6`):**
 
-**Verification still recommended (Windows, record under `docs/verification/`):**
-- Fresh install with no previous handler.
-- Fresh install with a pre-existing handler.
-- Repair when the ThumbsUp registration is unchanged.
-- Repair after another application changes the handler.
-- Update after another application changes the handler.
-- Uninstall when the ThumbsUp value is unchanged.
-- Uninstall after an external application changes a managed value.
-- Preservation of unrelated values and subkeys.
-- Removal of ThumbsUp-created keys only when empty.
-- Correct restoration of non-string registry value types and raw data.
-- Recovery after injected read, write, restore, and delete failures.
-- Per-user and machine registration without cross-scope deletion.
-- MSI major upgrade, rollback, repair, and uninstall on Windows.
+`docs/verification/registry-ownership-matrix.md` records a local Windows run
+of `scripts/verify-registry-ownership.ps1` against HEAD `3520bc6` (DLL built
+from that commit). Scope: HKCU only (`regsvr32 /n /i:user`). Results:
 
-**Evidence**: `registry-ownership-matrix.md` captures install/repair/uninstall scenarios listed above.
+| Id | Scenario | Result |
+|----|----------|--------|
+| PU-01 | fresh_install | PASS |
+| PU-02 | preexisting_handler | PASS |
+| PU-03 | repair_unchanged | PASS |
+| PU-04 | external_change_then_repair | PASS |
+| PU-05 | uninstall_unchanged | PASS |
+| PU-06 | uninstall_after_external | PASS |
+| PU-07 | unrelated_value_preserved | PASS |
+
+Summary: 7 PASS, 0 FAIL. The matrix file was committed later (docs-only) as
+`9c72124`; the run itself targeted `3520bc6`. CI did not execute this matrix.
+
+**Demonstrated (in-process / CI, not the HKCU matrix):**
+
+- Unit tests under `registry::tests` (memory backend with injectable failures)
+  cover Compat and Target policy branches, provisional journal (R-24), journal
+  retain on restore/delete failure (R-25), missing/corrupt journal behaviour,
+  machine Approved value, and scope isolation. Windows CI job on `3520bc6`
+  ran `cargo test -p thumbsup-shell` including
+  `registry::win32::win32_tests::win32_zero_length_value_roundtrip` (PASS).
+
+**Explicitly not covered by the HKCU matrix run (retained from that evidence):**
+
+- Machine scope (HKLM / `DllRegisterServer`)
+- MSI install, repair, major upgrade, rollback
+- Injected Win32 registry API failures against the real Win32 backend
+- Non-string registry types beyond what the engine writes today
+- Explorer thumbnail host reload behaviour
+
+**Still recommended (Windows, record under `docs/verification/` when performed):**
+
+- Real HKLM / machine-scope register–repair–unregister cycle with the same
+  seven scenario shapes (or a documented subset matching product use).
+- MSI major upgrade, repair, rollback, and uninstall on a clean and an
+  already-registered machine, confirming the deferred custom actions alone
+  drive COM / association state.
+- Any additional failure injection against Win32 only if a concrete residual
+  risk is identified after reviewing memory-backend coverage.
 
 ## Pros and Cons of the Options
 
